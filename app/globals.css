@@ -259,6 +259,14 @@ body::before {
   animation: skShimmer 1.3s linear infinite;
 }
 
+/* 弹药库深链定位高亮（AmmoDeepLink 通过 DOM 直接添加/移除）：
+   独立成普通类而不是 Tailwind 条件类，是为了让 useSearchParams 只存在于 null 渲染的
+   极小组件里，避免整块列表被 Suspense 降级、118 条弹药缺席首屏静态 HTML。
+   非分层样式优先级高于 @layer utilities，深链高亮期间会盖住行内 hover / active 底色 */
+.ammo-flash {
+  background-color: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .route-anim,
   .route-bar::after,

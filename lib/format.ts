@@ -31,7 +31,11 @@ export function formatPercent(ratio: number): string {
  */
 export function formatDate(iso: string | undefined): string {
   if (!iso) return '—';
-  const date = new Date(iso);
+  // 纯日期串（YYYY-MM-DD）必须按本地时区构造：直接 new Date 会被解析为 UTC 午夜，
+  // 在 UTC-x 时区会显示成前一天（getBuildsUpdatedAt 返回的就是纯日期）
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(iso)
+    ? new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)))
+    : new Date(iso);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('zh-CN');
 }
 

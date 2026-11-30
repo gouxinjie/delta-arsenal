@@ -1,15 +1,15 @@
 /**
  * @component AmmoBrowser
- * @description 弹药库浏览器：口径筛选 + 穿透/品阶筛选，按口径分组表格展示，行点击打开详情抽屉；
- *              支持 ?ammo=<id> 深链进入后滚动定位并高亮目标弹药
+ * @description 弹药库浏览器：口径筛选 + 穿透/品阶筛选，按口径分组表格展示，行点击打开详情抽屉。
+ *              ?ammo= / ?q= 深链定位由独立的 AmmoDeepLink 承载（本组件不读 useSearchParams，
+ *              否则会被 Suspense 降级出首屏静态 HTML），定位失败时通过 window 事件请求复位筛选
  * @author gouxinjie
  * @created 2026-11-23
- * @updated 2026-11-26
+ * @updated 2026-11-30（深链定位拆分到 AmmoDeepLink，恢复整页静态预渲染）
  */
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Drawer from '@/components/commons/Drawer';
 import SmartImage from '@/components/commons/SmartImage';
@@ -148,14 +148,11 @@ function EffectBadges({ effects }: { effects?: AmmoEffects }) {
 }
 
 export default function AmmoBrowser({ ammo }: { ammo: AmmoView[] }) {
-  const sp = useSearchParams();
   const [caliber, setCaliber] = useState('全部');
   const [pen, setPen] = useState('全部');
   const [tier, setTier] = useState('全部');
   /** 详情抽屉当前展示的弹药（仅由列表点击打开） */
   const [selected, setSelected] = useState<AmmoView | null>(null);
-  /** 深链跳入后需要高亮的弹药 id（定位完成后短暂高亮，随后自动清除） */
-  const [flashId, setFlashId] = useState<string | null>(null);
 
   /** 重置全部筛选条件（移动端把入口收进筛选面板标题行；深链定位失败时也用它兜底） */
   const resetFilters = useCallback(() => {
@@ -163,6 +160,14 @@ export default function AmmoBrowser({ ammo }: { ammo: AmmoView[] }) {
     setPen('全部');
     setTier('全部');
   }, []);
+
+  // 深链定位组件（AmmoDeepLink）在目标被筛选挡住时广播复位请求：
+  // 用 window 事件解耦，避免为了传递 setState 而把本组件拖回 useSearchParams 的 CSR 降级
+  useEffect(() => {
+    const onResetRequest = (): void => resetFilters();
+    window.addEventListener('ammo:reset-filters', onResetRequest);
+    return () => window.removeEventListener('ammo:reset-filters', onResetRequest);
+  }, [resetFilters]);
 
   /**
    * 当前视口是否达到桌面断点（与 Tailwind 的 md 断点 768px 对齐）
@@ -173,62 +178,6 @@ export default function AmmoBrowser({ ammo }: { ammo: AmmoView[] }) {
   const isDesktop = useMediaQuery('(min-width: 768px)');
   const showMobileList = isDesktop !== true;
   const showDesktopTable = isDesktop !== false;
-
-  /** 搜索弹窗 / 武器详情传入的弹药 id（精确命中） */
-  const ammoParam = sp.get('ammo');
-  /** 旧链接兜底：按名称模糊命中 */
-  const queryParam = sp.get('q');
-
-  /**
-   * 深链目标：有 ?ammo= 时按 id 精确命中（按名称模糊检索会在 M855 / M855A1 这类同前缀
-   * 弹种上选错），否则用 ?q= 按名称模糊命中；两者都无效时为 null。
-   * 目标只用于「滚动定位 + 高亮」，不自动弹开详情抽屉——详情仍由用户点击条目打开，
-   * 否则抽屉会盖住列表，关掉后用户并不知道自己落在了哪一条上。
-   */
-  const focusId = useMemo(() => {
-    if (ammoParam) return ammo.some((a) => a.id === ammoParam) ? ammoParam : null;
-    if (!queryParam) return null;
-    const keyword = queryParam.toLowerCase();
-    return ammo.find((a) => a.name.toLowerCase().includes(keyword))?.id ?? null;
-  }, [ammo, ammoParam, queryParam]);
-
-  /** 已完成定位的目标 id：同一目标只定位一次，避免用户改筛选时被反复拉回 */
-  const locatedIdRef = useRef<string | null>(null);
-
-  /**
-   * 定位深链目标：等视口判定完成（两套 DOM 收敛为一套）后再滚动，
-   * 避免滚到即将被卸载的那一套；命中的可见条目滚到视口中部并短暂高亮。
-   * 目标被当前筛选条件挡住时先复位筛选再重试（搜索结果常在同一路由内跳转，筛选不会自动清空）。
-   */
-  useEffect(() => {
-    if (!focusId || locatedIdRef.current === focusId) return;
-    // 延迟一拍：等路由切换的「回到顶部」与首帧布局都落定，否则滚动位置会被覆盖
-    const timer = window.setTimeout(() => {
-      const target = Array.from(document.querySelectorAll<HTMLElement>(`[data-ammo-id="${focusId}"]`)).find(
-        (el) => el.offsetParent !== null
-      );
-      if (!target) {
-        if (caliber !== '全部' || pen !== '全部' || tier !== '全部') {
-          resetFilters();
-        } else {
-          locatedIdRef.current = focusId;
-        }
-        return;
-      }
-      locatedIdRef.current = focusId;
-      // 直接定位，不做平滑滚动过渡（深链是「跳转」语义，动画反而拖慢落点）
-      target.scrollIntoView({ block: 'center', behavior: 'auto' });
-      setFlashId(focusId);
-    }, 60);
-    return () => window.clearTimeout(timer);
-  }, [focusId, showMobileList, showDesktopTable, caliber, pen, tier, resetFilters]);
-
-  /** 高亮 2.4s 后自动淡出，避免强调色长期占用用户注意力 */
-  useEffect(() => {
-    if (!flashId) return;
-    const timer = window.setTimeout(() => setFlashId(null), 2400);
-    return () => window.clearTimeout(timer);
-  }, [flashId]);
 
   const calibers = useMemo(() => ['全部', ...new Set(ammo.map((a) => a.caliber))], [ammo]);
 
@@ -374,9 +323,7 @@ export default function AmmoBrowser({ ammo }: { ammo: AmmoView[] }) {
                       type="button"
                       onClick={() => setSelected(a)}
                       data-ammo-id={a.id}
-                      className={`w-full px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent/50 ${
-                        flashId === a.id ? 'bg-accent/10' : 'active:bg-panel-hi/70'
-                      }`}
+                      className="w-full px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent/50 active:bg-panel-hi/70"
                     >
                       <div className="flex items-center gap-2">
                         <span className="shrink-0" style={{ color: ammoColor(a) }}>
@@ -456,10 +403,9 @@ export default function AmmoBrowser({ ammo }: { ammo: AmmoView[] }) {
                         key={a.id}
                         onClick={() => setSelected(a)}
                         data-ammo-id={a.id}
-                        className={`border-b border-edge/60 last:border-0 cursor-pointer transition-colors ${
-                          // 命中态用强调色浅底；普通 hover 也走强调色（panel-hi 叠在面板渐变上几乎看不出变化）
-                          flashId === a.id ? 'bg-accent/10' : 'hover:bg-accent/[0.08]'
-                        }`}
+                        // 深链定位的命中高亮由 AmmoDeepLink 通过 .ammo-flash 类直接叠加，
+                        // 这里只保留常规 hover 强调底色（panel-hi 叠在面板渐变上几乎看不出变化）
+                        className="border-b border-edge/60 last:border-0 cursor-pointer transition-colors hover:bg-accent/[0.08]"
                       >
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2.5">

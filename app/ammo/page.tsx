@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { getAmmoWeaponMap, getAmmoWithWeapons } from '@/lib/db';
 import { toAmmoView } from '@/lib/view';
 import AmmoBrowser from '@/components/commons/AmmoBrowser';
+import AmmoDeepLink from '@/components/commons/AmmoDeepLink';
 import PageHero from '@/components/commons/PageHero';
 import { IconAmmo } from '@/components/commons/icons';
 
@@ -21,8 +22,12 @@ export default function AmmoPage() {
         icon={<IconAmmo className="w-6 h-6" />}
         subtitle="按口径分组浏览，点击条目查看详情。穿透等级越高，对高等级护甲的压制越强。"
       />
-      <Suspense fallback={<p className="text-muted text-sm">加载中…</p>}>
-        <AmmoBrowser ammo={ammo} />
+      {/* 列表本体不依赖 query 参数，保持完整静态输出（118 条弹药都在首屏 HTML 里） */}
+      <AmmoBrowser ammo={ammo} />
+      {/* 深链定位独立成渲染 null 的极小组件：useSearchParams 只在这个 Suspense 边界内使用，
+          静态预渲染时降级的只有它自己，不会再把整个弹药列表从首屏 HTML 里拿掉 */}
+      <Suspense fallback={null}>
+        <AmmoDeepLink ammo={ammo} />
       </Suspense>
     </div>
   );

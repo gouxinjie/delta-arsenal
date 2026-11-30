@@ -86,17 +86,21 @@ function BuildCard({ item }: { item: BuildCodeView }) {
   const [copyState, setCopyState] = useState<CopyState>('idle');
   /** 复制结果提示的自动复位定时器，卸载时必须清理 */
   const timerRef = useRef<number | null>(null);
-  /** 是否展示增减值行：整卡都没填增减值时省掉，避免 8 个「—」占两行高度 */
-  useEffect(
-    () => () => {
+  /** 组件是否仍挂载：copyText 是异步的，期间用户切换筛选会卸载本卡片，不能对已卸载组件 setState */
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    },
-    []
-  );
+    };
+  }, []);
 
   /** 点击复制：成功 1.8s 后复位，失败保留更久便于看清提示 */
   const handleCopy = useCallback(async () => {
     const ok = await copyText(item.code);
+    // 复制期间卡片被筛选切换卸载：放弃后续的状态写入与定时器注册
+    if (!aliveRef.current) return;
     setCopyState(ok ? 'copied' : 'failed');
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => setCopyState('idle'), ok ? 1800 : 3200);

@@ -18,6 +18,23 @@ if (NODE_MAJOR < 22) {
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DATA_DIR = path.join(ROOT, 'data');
 const DB_PATH = path.join(DATA_DIR, 'delta.db');
+// 临时库：sync 全程写这里，收尾时原子 rename 覆盖主库（见写入段说明），
+// 中途任何失败都不会破坏主库里的上一版完好快照
+const DB_TMP = `${DB_PATH}.tmp`;
+
+// 拉取缓存的新鲜度上限（天）：源站长期不可用时，过期缓存会把旧赛季数据静默写回线上
+const CACHE_MAX_AGE_DAYS = 7;
+
+// delta-force-core 实际安装版本（读 node_modules 内的 package.json，pnpm 的 symlink 也能跟随）；
+// 读取失败回退 package.json 声明的版本范围。写死字符串会在升级包后让来源溯源信息失真
+const DFC_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', 'delta-force-core', 'package.json'), 'utf-8'));
+    return `delta-force-core@${pkg.version}`;
+  } catch {
+    return 'delta-force-core@0.8.0';
+  }
+})();
 
 // 口径图标文件名真源与前端共用同一份 JSON（constants/caliber-icons.json），
 // 避免「前端常量表 + 脚本映射表」两份数据各自维护而漂移
@@ -165,7 +182,13 @@ async function fetchJSON(key, url) {
     return json;
   } catch (e) {
     if (fs.existsSync(cache)) {
-      console.warn(`  [WARN] ${key} 拉取失败(${e.message})，使用本地缓存`);
+      // 缓存必须校验新鲜度：过期缓存回退会把旧 datasetVersion / season 写回线上，
+      // 数量阈值通常仍能通过，页面会继续展示过期赛季且只有一行 warn
+      const ageDays = Math.floor((Date.now() - fs.statSync(cache).mtimeMs) / 86400000);
+      if (ageDays > CACHE_MAX_AGE_DAYS) {
+        throw new Error(`${key} 拉取失败，且本地缓存已超过 ${CACHE_MAX_AGE_DAYS} 天（${ageDays} 天），拒绝回退: ${e.message}`);
+      }
+      console.warn(`  [WARN] ${key} 拉取失败(${e.message})，使用本地缓存（${ageDays} 天前）`);
       return JSON.parse(fs.readFileSync(cache, 'utf-8'));
     }
     throw new Error(`${key} 拉取失败且无缓存: ${e.message}`);
@@ -192,6 +215,10 @@ const CALIBER_CANON = {
   '.50 bmg': '.50 BMG',
   '12.7x99': '.50 BMG',
   '12.7x99mm': '.50 BMG',
+  // ASh-12 的口径（dfc 源写 12.7x55mm，弹药表标准写法 12.7x55）；
+  // 当前 tier 记录恰好兜底才未断链，一旦 tier 记录缺失会整批静默丢失，必须显式登记
+  '12.7x55': '12.7x55',
+  '12.7x55mm': '12.7x55',
   '12': '12Gauge',
   '12 gauge': '12Gauge',
   '12gauge': '12Gauge',
@@ -277,7 +304,9 @@ async function main() {
     tierWeapons = tierRaw.weapons ?? [];
     console.log(`  [OK] tierlist weapons ${tierWeapons.length} 条`);
   } catch (e) {
-    console.warn(`  [WARN] tierlist weapons 拉取失败，官方图匹配降级: ${e.message}`);
+    // tier 源决定补充源武器的官方 weapon_id 与口径：降级会用 dfc 内部 id（如 ash12）写库，
+    // 详情链接 / 图片路径 / 热门角标整批静默变化，而数量阈值（≥45 枪）察觉不到。必须终止而非降级。
+    throw new Error(`tierlist weapons 源与本地缓存均不可用，官方 weapon_id 无法补齐，本次同步终止: ${e.message}`);
   }
   // provenance：数据集版本号与上游同步时间（仅用于版本标注与变化检测，失败不阻塞主流程）
   let provenance = null;
@@ -615,26 +644,16 @@ async function main() {
   const gradedCount = gradeIds.filter((id) => weaponIdSet.has(id) && resolveGrade(id) > 0).length;
   console.log(`  [OK] 武器分级已标注 ${gradedCount} / ${weapons.length} 把（未登记项不展示徽标）`);
 
-  // ---- 5. 写入 SQLite（全量重建）----
-  // 优先删库重建；库文件被占用（如开发服务器持有只读连接）时退化为就地重建，
-  // 避免因文件锁导致整次同步失败。
-  let db;
-  try {
-    if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
-    // 主库删除后必须同时清掉 WAL / SHM：残留的非空 WAL 会把旧页带回新库，
-    // 表现为「重建后仍读到上次数据」，严重时抛出 database disk image is malformed
-    for (const suffix of ['-wal', '-shm']) {
-      const side = `${DB_PATH}${suffix}`;
-      if (fs.existsSync(side)) fs.unlinkSync(side);
-    }
-    db = new Database(DB_PATH);
-    db.pragma('journal_mode = WAL');
-  } catch (e) {
-    console.warn(`  [WARN] 旧库无法删除（${e.message}），改为就地重建`);
-    db = new Database(DB_PATH);
-    db.pragma('journal_mode = WAL');
-    for (const t of ['ammo_weapons', 'ammo', 'weapons', 'meta']) db.exec(`DROP TABLE IF EXISTS ${t}`);
+  // ---- 5. 写入 SQLite（全量重建，先写临时库再原子替换）----
+  // 旧实现先 unlink 主库再重建：写入中途异常（进程被杀 / IO 报错）会让磁盘上只剩半成品库，
+  // 下一次 build 会按空库静默生成空站。现在全部写入 delta.db.tmp，收尾时原子 rename 覆盖主库，
+  // 任何中途失败都不影响主库里上一版的完好快照。
+  for (const suffix of ['', '-wal', '-shm']) {
+    const side = `${DB_TMP}${suffix}`;
+    if (fs.existsSync(side)) fs.unlinkSync(side);
   }
+  const db = new Database(DB_TMP);
+  db.pragma('journal_mode = WAL');
   db.exec(`
     CREATE TABLE ammo (
       id TEXT PRIMARY KEY, name TEXT, caliber TEXT,
@@ -681,7 +700,7 @@ async function main() {
       hotCount: String(hotIds.size),
       // 武器社区分级的覆盖数：页面据此说明「部分枪械未定级」，避免用户以为漏收录
       gradeCount: String(gradedCount),
-      sources: JSON.stringify(Object.values(SOURCES).concat('delta-force-core@0.8.0')),
+      sources: JSON.stringify(Object.values(SOURCES).concat(DFC_VERSION)),
       counts: JSON.stringify(nextCounts),
     };
     for (const [k, v] of Object.entries(meta)) {
@@ -693,6 +712,14 @@ async function main() {
   const IMG_DIR = path.join(ROOT, 'public', 'img', 'weapons');
   fs.mkdirSync(IMG_DIR, { recursive: true });
   let imgOk = 0, imgSkip = 0, imgFail = 0;
+  // 抓取清单：记录每张图的落库时间，让「上游换图后本地永不更新」变得可见；
+  // 加 --refresh-images 参数可强制重下全部武器图
+  const IMG_MANIFEST = path.join(ROOT, 'tmp', 'img-manifest.json');
+  const refreshImages = process.argv.includes('--refresh-images');
+  const IMG_STALE_DAYS = 90;
+  let imgManifest = {};
+  try { imgManifest = JSON.parse(fs.readFileSync(IMG_MANIFEST, 'utf-8')); } catch { /* 首次运行清单为空 */ }
+  const nowIso = new Date().toISOString();
   for (const w of weapons) {
     // 候选 URL 按顺序尝试（如 dfc：raw.githubusercontent 失败自动走 jsDelivr 镜像）
     const urls = (w.imageUrls ?? []).filter((u) => /^https?:/.test(u));
@@ -700,7 +727,12 @@ async function main() {
     const local = `/img/weapons/${w.id}.png`;
     const file = path.join(ROOT, 'public', 'img', 'weapons', `${w.id}.png`);
     let ok = false;
-    if (fs.existsSync(file) && fs.statSync(file).size > 0) { imgSkip++; ok = true; }
+    if (!refreshImages && fs.existsSync(file) && fs.statSync(file).size > 0) {
+      imgSkip++;
+      ok = true;
+      // 历史遗留文件没有清单记录：以本次同步时间为起点建立基线
+      if (!imgManifest[w.id]) imgManifest[w.id] = nowIso;
+    }
     else {
       for (const url of urls) {
         try {
@@ -710,6 +742,7 @@ async function main() {
           if (!buf.length) throw new Error('空文件');
           if (!isImageBuffer(buf)) throw new Error(`响应不是有效图片（${res.headers.get('content-type') ?? '未知类型'}）`);
           fs.writeFileSync(file, buf);
+          imgManifest[w.id] = nowIso;
           imgOk++;
           ok = true;
           break;
@@ -726,7 +759,19 @@ async function main() {
   db.transaction(() => {
     for (const w of weapons) updImg.run(w.image, w.id);
   })();
-  console.log(`  图片: 新下载 ${imgOk} | 已存在 ${imgSkip} | 失败 ${imgFail}`);
+  console.log(`  图片: 新下载 ${imgOk} | 已存在 ${imgSkip} | 失败 ${imgFail}${refreshImages ? '（强制刷新）' : ''}`);
+  // 长期未刷新的旧图给出提示：上游换图后本地不会自动更新，需要人工跑 --refresh-images
+  const staleImages = Object.entries(imgManifest).filter(
+    ([, fetchedAt]) => (Date.now() - new Date(fetchedAt).getTime()) / 86400000 > IMG_STALE_DAYS
+  );
+  if (staleImages.length) {
+    console.warn(`  [WARN] ${staleImages.length} 张武器图已超过 ${IMG_STALE_DAYS} 天未刷新，如需更新请运行: node scripts/sync.mjs --refresh-images`);
+  }
+  try {
+    fs.writeFileSync(IMG_MANIFEST, JSON.stringify(imgManifest));
+  } catch (e) {
+    console.warn(`  [WARN] 图片清单写入失败（不影响数据）: ${e.message}`);
+  }
 
   // 清理孤儿图：武器 id 变更或来源调整后，旧文件名会一直留在 public/img/weapons
   // 仅在阈值校验通过（weapons 数量可信）后执行，且只删除纯数字命名的自动产物
@@ -793,11 +838,26 @@ async function main() {
   console.log(`  弹药: ${ammoRows.length} 条 | 武器: ${weapons.length} 条 | 关联: ${ammoWeapons.length} 条`);
   console.log(`  口径分布:`, caliberDist);
   console.log(`  输出: ${DB_PATH}`);
-  // WAL 模式下必须显式合并回主库文件：dev 服务常持有只读连接，仅 close() 不会 checkpoint，
-  // 会导致 data/delta.db 主文件仍是旧数据（改动全留在被 gitignore 的 -wal 里）
+  // WAL 模式下必须先把 -wal 合并进临时库主文件：rename 前不 checkpoint，
+  // 改动会留在 delta.db.tmp-wal 里，rename 后丢失
   const ckpt = db.pragma('wal_checkpoint(TRUNCATE)');
   console.log(`  WAL 合并: ${JSON.stringify(ckpt)}`);
   db.close();
+
+  // 原子替换主库：失败（Windows 下主库被 dev 服务器等进程占用）时主库仍是上一版完好快照，
+  // 新数据保留在临时库里，处理完占用后重跑即可
+  try {
+    fs.renameSync(DB_TMP, DB_PATH);
+  } catch (e) {
+    console.error(`  [FATAL] 无法覆盖主库（${e.message}），新快照已生成于 ${DB_TMP}，数据未丢失`);
+    console.error('  请关闭占用 data/delta.db 的进程（如 dev 服务器 / 其他 sync 实例）后重跑 sync。');
+    process.exit(1);
+  }
+  // 旧主库遗留的 WAL / SHM 与新库内容无关，必须清掉，否则 SQLite 会把旧页带回新库
+  for (const suffix of ['-wal', '-shm']) {
+    const side = `${DB_PATH}${suffix}`;
+    if (fs.existsSync(side)) fs.unlinkSync(side);
+  }
 }
 
 main().catch((e) => {

@@ -38,7 +38,7 @@ import {
   writeToken,
 } from '@/lib/builds-token';
 import { copyText } from '@/lib/clipboard';
-import { formatPriceWan } from '@/lib/format';
+import { formatPriceWan, formatTodayDate } from '@/lib/format';
 import { normalizeWeaponName, shortWeaponName } from '@/lib/weapon-name';
 import type {
   BuildCodeRecord,
@@ -217,6 +217,8 @@ export default function BuildCodeEditor({
   const [notice, setNotice] = useState('');
   /** 是否正在提交入库请求（提交期间禁用按钮，避免重复写入） */
   const [submitting, setSubmitting] = useState(false);
+  /** 用户是否手动改过录入日期：挂载后按本机时区校准默认日期时不能覆盖用户的选择 */
+  const dateTouchedRef = useRef(false);
 
   const router = useRouter();
   /** 最近一次复制成功的目标（记录 id 或 'merged'），用于按钮文字反馈 */
@@ -479,6 +481,13 @@ export default function BuildCodeEditor({
     []
   );
 
+  // 录入日期按本机时区校准：列表页是 ISR（revalidate 60s），服务端生成的 defaultDate
+  // 会固化在 HTML 里，跨零点后页面未被重新生成时仍是昨天，直接用会把记录录成错误日期
+  useEffect(() => {
+    if (dateTouchedRef.current) return;
+    setCreatedAt(formatTodayDate());
+  }, []);
+
   /** 删除指定草稿 */
   const removeDraft = (id: string) => {
     const next = drafts.filter((item) => item.id !== id);
@@ -580,7 +589,10 @@ export default function BuildCodeEditor({
                 <input
                   type="date"
                   value={createdAt}
-                  onChange={(event) => setCreatedAt(event.target.value)}
+                  onChange={(event) => {
+                    dateTouchedRef.current = true;
+                    setCreatedAt(event.target.value);
+                  }}
                   className={`${INPUT_CLASS} num`}
                 />
               </Field>
