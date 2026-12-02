@@ -14,6 +14,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import FilterDropdown from '@/components/commons/FilterDropdown';
+import PickerTrigger from '@/components/commons/PickerTrigger';
+import WeaponPickerDialog from '@/components/commons/WeaponPickerDialog';
 import SmartImage from '@/components/commons/SmartImage';
 import { IconCopy, IconRifle } from '@/components/commons/icons';
 import {
@@ -39,6 +42,7 @@ import {
 } from '@/lib/builds-token';
 import { copyText } from '@/lib/clipboard';
 import { formatPriceWan, formatTodayDate } from '@/lib/format';
+import { buildWeaponGroups } from '@/lib/weapon-picker';
 import { normalizeWeaponName, shortWeaponName } from '@/lib/weapon-name';
 import type {
   BuildCodeRecord,
@@ -46,7 +50,6 @@ import type {
   BuildScenario,
   BuildWeaponOption,
 } from '@/types/build-code';
-import SelectField from './SelectField';
 
 /** 改枪码尾段格式：游戏生成的编码为 12–32 位字母数字 */
 const CODE_PATTERN = /^[0-9A-Za-z]{12,32}$/;
@@ -172,7 +175,7 @@ function Field({
             *
           </span>
         )}
-        {hint && <span className="text-[11px] text-muted/85">{hint}</span>}
+        {hint && <span className="text-[12px] text-muted/85">{hint}</span>}
       </span>
       {children}
     </label>
@@ -203,8 +206,11 @@ export default function BuildCodeEditor({
 }: BuildCodeEditorProps) {
   const [code, setCode] = useState('');
   const [weaponId, setWeaponId] = useState('');
+  /** 枪械选择弹窗是否打开（与列表页筛选共用同一个双栏组件） */
+  const [weaponPickerOpen, setWeaponPickerOpen] = useState(false);
   const [scenario, setScenario] = useState<BuildScenario>('firestorm');
   const [title, setTitle] = useState('');
+  /** 改装总价输入值，单位「万哈夫币」——入库前统一乘 10000 还原为哈夫币 */
   const [price, setPrice] = useState('');
   const [note, setNote] = useState('');
   /** 已选方案标签（预置词 + 自定义） */
@@ -244,16 +250,63 @@ export default function BuildCodeEditor({
     () => weapons.find((weapon) => weapon.id === weaponId) ?? null,
     [weapons, weaponId]
   );
-  /** 枪械下拉选项：weapons 不变时不重复映射（每次输入都渲染表单，避免无谓重建数组） */
-  const weaponOptions = useMemo(
-    () => weapons.map((weapon) => ({ value: weapon.id, label: weapon.name })),
+  /** 枪械弹窗的分组数据：与列表页筛选用同一份整理口径（分类顺序、去重、中文排序） */
+  const weaponGroups = useMemo(() => buildWeaponGroups(weapons), [weapons]);
+
+  /** 关闭枪械弹窗（放弃未确认的选择） */
+  const closeWeaponPicker = useCallback(() => setWeaponPickerOpen(false), []);
+
+  /** 确认枪械：弹窗回传展示名，映射回武器 id（图鉴枪名在各表内唯一） */
+  const applyWeapon = useCallback(
+    (name: string) => {
+      const weapon = weapons.find((item) => item.name === name);
+      if (weapon) setWeaponId(weapon.id);
+      setWeaponPickerOpen(false);
+    },
     [weapons]
   );
-  /** 改装总价（已校验）：录入、预览、导出三处共用同一份口径，避免各写一套判断 */
+  /**
+   * 改装总价（已校验，单位为哈夫币）
+   * @description 录入框以「万」为单位，这里乘 10000 还原，并取整消除浮点误差（25.8 万 → 258000）；
+   *              录入、预览、导出三处共用同一份口径，避免各写一套判断
+   */
   const priceValue = useMemo(() => {
-    const value = price.trim() ? Number(price) : null;
-    return value !== null && Number.isFinite(value) && value >= 0 ? value : null;
+    if (!price.trim()) return null;
+    const wan = Number(price);
+    if (!Number.isFinite(wan) || wan < 0) return null;
+    return Math.round(wan * 10000);
   }, [price]);
+
+  /**
+   * 改装总价输入处理
+   * @description 单位是「万」，只保留数字与至多一位小数，整体不超过 6 个字符；
+   *              过滤输入法、粘贴带入的字母/符号，避免非法值写进输入框
+   * @param raw - 输入框原始字符串
+   */
+  const handlePriceChange = (raw: string) => {
+    const cleaned = raw.replace(/[^\d.]/g, '');
+    const [intRaw = '', ...rest] = cleaned.split('.');
+    // 小数位只保留一位，多余的小数点与数字一并丢弃
+    const decimal = rest.join('').replace(/\./g, '').slice(0, 1);
+    const intPart = intRaw.slice(0, 6);
+    if (!decimal) {
+      // 没有小数位时：整数位不超过 4 位才保留末尾小数点（如「1234.」）以便继续输入；
+      // 5-6 位时丢弃小数点，否则会按 4 位上限截断，把刚输入的整数位直接吞掉
+      setPrice(intPart.length <= 4 ? `${intPart}${rest.length > 0 ? '.' : ''}` : intPart);
+      return;
+    }
+    // 整数位随小数点收窄，保证整体不超过 6 个字符
+    setPrice(`${intPart.slice(0, 4)}.${decimal}`);
+  };
+
+  /**
+   * 改装总价失焦清理
+   * @description 末尾残留的孤立小数点（如只输入了「.」）无法转成数字，
+   *              失焦时去掉，避免输入框有内容、预览却显示空值
+   */
+  const handlePriceBlur = () => {
+    setPrice((current) => current.replace(/\.$/, ''));
+  };
 
   /** 输入改枪码时自动带出武器与场景（用户仍可手动改选） */
   const handleCodeChange = (value: string) => {
@@ -539,28 +592,29 @@ export default function BuildCodeEditor({
 
             {/* 表单分两段：先粘码（单字段），再填方案信息；细线 + 小节标题避免 7 个输入框平铺、节奏发闷 */}
             <div className="flex items-center gap-2 border-t border-edge/40 pt-3">
-              <span className="text-[11px] tracking-[0.18em] text-muted/80">方案信息</span>
+              <span className="text-[12px] tracking-[0.18em] text-muted/80">方案信息</span>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="枪械" required>
-                <SelectField
-                  label="枪械"
-                  value={weaponId}
-                  onChange={setWeaponId}
-                  placeholder="请选择枪械"
-                  options={weaponOptions}
-                  className={INPUT_CLASS}
+                {/* 枪械数量多（69 把），平铺下拉太长：与列表页筛选共用「分类 → 武器」双栏弹窗 */}
+                <PickerTrigger
+                  label={selectedWeapon ? `枪械，当前 ${selectedWeapon.name}` : '枪械，未选择'}
+                  text={selectedWeapon?.name ?? '请选择枪械'}
+                  isPlaceholder={!selectedWeapon}
+                  expanded={weaponPickerOpen}
+                  size="md"
+                  onClick={() => setWeaponPickerOpen(true)}
                 />
               </Field>
 
               <Field label="场景" required>
-                <SelectField
+                <FilterDropdown
                   label="场景"
                   value={scenario}
                   onChange={(value) => setScenario(value as BuildScenario)}
                   options={BUILD_SCENARIOS}
-                  className={INPUT_CLASS}
+                  size="md"
                 />
               </Field>
 
@@ -573,16 +627,26 @@ export default function BuildCodeEditor({
                 />
               </Field>
 
-              <Field label="改装总价" hint="哈夫币，可留空">
-                <input
-                  type="number"
-                  min={0}
-                  step={1000}
-                  value={price}
-                  onChange={(event) => setPrice(event.target.value)}
-                  placeholder="如：230000"
-                  className={`${INPUT_CLASS} num`}
-                />
+              <Field label="改装总价" hint="可留空">
+                {/* 单位「万」内嵌在输入框右侧；用 text 而非 number——number 会带上下步进箭头，
+                    且滚轮误触会改值，录入总价时容易手滑 */}
+                <div className="relative">
+                  <input
+                    inputMode="decimal"
+                    value={price}
+                    onChange={(event) => handlePriceChange(event.target.value)}
+                    onBlur={handlePriceBlur}
+                    placeholder="如：23"
+                    aria-label="改装总价（万哈夫币）"
+                    className={`${INPUT_CLASS} num pr-9`}
+                  />
+                  <span
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-muted"
+                    aria-hidden="true"
+                  >
+                    万
+                  </span>
+                </div>
               </Field>
 
               <Field label="录入日期">
@@ -612,11 +676,11 @@ export default function BuildCodeEditor({
             <div role="group" aria-label="方案标签">
               <span className="mb-1.5 flex items-baseline gap-1 text-[12px] text-muted">
                 方案标签
-                <span className="text-[11px] text-muted/85">
+                <span className="text-[12px] text-muted/85">
                   选填，最多 {BUILD_TAG_LIMIT} 个，展示在方案卡片上
                 </span>
                 {tags.length > 0 && (
-                  <span className="num text-[11px] text-accent">
+                  <span className="num text-[12px] text-accent">
                     {tags.length}/{BUILD_TAG_LIMIT}
                   </span>
                 )}
@@ -696,7 +760,7 @@ export default function BuildCodeEditor({
                   className={`${INPUT_CLASS} num max-w-[280px]`}
                 />
               </label>
-              <span className="text-[11px] text-muted/85">仅用于入库校验，会记在本机浏览器</span>
+              <span className="text-[12px] text-muted/85">仅用于入库校验，会记在本机浏览器</span>
             </div>
 
             {error && <p className="text-[12px] text-danger">{error}</p>}
@@ -774,7 +838,7 @@ export default function BuildCodeEditor({
                   </p>
                   <span className="num shrink-0 pt-0.5 text-[15px] font-bold leading-none text-main">
                     {priceValue === null ? (
-                      <span className="text-[11px] font-normal text-muted/85">待补充</span>
+                      <span className="text-[12px] font-normal text-muted/85">待补充</span>
                     ) : (
                       formatPriceWan(priceValue)
                     )}
@@ -787,7 +851,7 @@ export default function BuildCodeEditor({
                       {selectedWeapon.caliber}
                     </span>
                   )}
-                  <span className="num ml-auto shrink-0 text-[11px] text-muted/75">
+                  <span className="num ml-auto shrink-0 text-[12px] text-muted/75">
                     {buildScenarioLabel(scenario)}
                   </span>
                 </p>
@@ -806,7 +870,7 @@ export default function BuildCodeEditor({
               {/* 底部操作行：与真实卡片同样的「代码 + 复制」排布；复制接真实动作，
                   与底部「复制本条 JSON」写出的内容一致（key 独立，反馈互不干扰） */}
               <div className="flex items-center gap-2 border-t border-edge/40 bg-accent/10 px-3.5 py-2">
-                <span className="num min-w-0 flex-1 select-all break-all text-[11px] leading-relaxed text-main/80">
+                <span className="num min-w-0 flex-1 select-all break-all text-[12px] leading-relaxed text-main/80">
                   {code.trim() || '改枪码将显示在这里'}
                 </span>
                 <button
@@ -824,7 +888,7 @@ export default function BuildCodeEditor({
               </div>
             </div>
 
-            <p className="mt-2 text-[11px] leading-relaxed text-muted/85">
+            <p className="mt-2 text-[12px] leading-relaxed text-muted/85">
               预览即最终卡片效果：价格按「万」展示，标签配色与列表页一致。
             </p>
           </section>
@@ -862,7 +926,7 @@ export default function BuildCodeEditor({
           <h2 className="flex items-center gap-2 text-[13px] font-semibold text-accent">
             <span className="h-3.5 w-[3px] rounded-sm bg-accent" aria-hidden="true" />
             本地草稿
-            <span className="num rounded border border-edge/70 bg-bg px-1.5 py-0.5 text-[11px] font-normal text-muted">
+            <span className="num rounded border border-edge/70 bg-bg px-1.5 py-0.5 text-[12px] font-normal text-muted">
               {drafts.length}
             </span>
           </h2>
@@ -890,7 +954,7 @@ export default function BuildCodeEditor({
                     {draft.title || shortWeaponName(draft.weapon)}
                     <span className="ml-1.5 text-muted">· {buildScenarioLabel(draft.scenario)}</span>
                   </p>
-                  <p className="num truncate text-[11px] text-muted/80">{draft.code}</p>
+                  <p className="num truncate text-[12px] text-muted/80">{draft.code}</p>
                 </div>
                 <span className="num text-[12px] text-muted">
                   {typeof draft.price === 'number' ? formatPriceWan(draft.price) : '—'}
@@ -915,6 +979,17 @@ export default function BuildCodeEditor({
           </ul>
         )}
       </section>
+
+      {/* 枪械选择弹窗：录入场景不提供「全部」武器项，未选武器时确认按钮禁用 */}
+      {weaponPickerOpen && (
+        <WeaponPickerDialog
+          groups={weaponGroups}
+          value={selectedWeapon?.name ?? ''}
+          onClose={closeWeaponPicker}
+          onConfirm={applyWeapon}
+          allOption={false}
+        />
+      )}
     </div>
   );
 }

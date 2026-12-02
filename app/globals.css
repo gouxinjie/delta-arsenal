@@ -571,10 +571,13 @@ input[type="radio"]:not(:disabled),
     scroll-padding-top: 104px;
   }
 
-  /* 触控设备上表单控件字号 <16px 会触发 iOS 聚焦放大，统一抬到 16px */
+  /* 触控设备上表单控件字号 <16px 会触发 iOS 聚焦放大，统一抬到 16px。
+     自绘的表单触发器（PickerTrigger / FilterDropdown md）不是原生控件，
+     用 .form-control 显式挂上同一规则，避免和真实输入框差 3px 高。 */
   input,
   select,
-  textarea {
+  textarea,
+  .form-control {
     font-size: 16px;
   }
 }

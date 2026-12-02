@@ -1,17 +1,22 @@
 /**
  * @component BuildCodeBrowser
  * @description 改枪码浏览器：场景 Tab（烽火地带 / 全面战场）+ 枪械 / 价格区间 / 排序筛选，
+ *              枪械筛选走「分类 → 武器」双栏弹窗（与游戏内枪械分类面板一致），
+ *              价格与排序改用自定义下拉面板（选中项强调色实底），不再依赖原生 select，
  *              卡片展示方案名、关联武器图、改装总价、方案标签与备注，底部一键复制改枪码
  *              （Clipboard API 不可用时回退 execCommand）；面板参数统一跳武器图鉴查看，不在此重复
  * @author gouxinjie
  * @created 2026-11-27
- * @updated 2026-11-27
+ * @updated 2026-12-02（枪械筛选改为分类双栏弹窗，价格 / 排序改为自定义下拉）
  */
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import SmartImage from '@/components/commons/SmartImage';
+import FilterDropdown from '@/components/commons/FilterDropdown';
+import PickerTrigger from '@/components/commons/PickerTrigger';
+import WeaponPickerDialog from '@/components/commons/WeaponPickerDialog';
 import { IconCheck, IconCopy, IconRifle, IconReset, IconWrench } from '@/components/commons/icons';
 import {
   BUILD_PRICE_RANGES,
@@ -22,58 +27,14 @@ import {
 } from '@/constants/build-code';
 import { copyText } from '@/lib/clipboard';
 import { formatPriceWan } from '@/lib/format';
-import type { BuildCodeView, BuildScenario } from '@/types/build-code';
+import { buildWeaponGroups } from '@/lib/weapon-picker';
+import type { BuildCodeView, BuildScenario, BuildWeaponOption } from '@/types/build-code';
 
 /** 复制按钮状态：idle 待复制 / copied 成功 / failed 失败（提示手动选择） */
 type CopyState = 'idle' | 'copied' | 'failed';
 
-/**
- * 下拉筛选控件（透明原生 select + 自绘箭头，原生弹层展开时箭头不会闪）
- * @param props.label - 无障碍标签
- * @param props.value - 当前值
- * @param props.onChange - 值变更回调
- * @param props.options - 选项列表
- */
-function FilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: readonly { value: string; label: string }[];
-}) {
-  return (
-    <label className="relative block">
-      <span className="sr-only">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={label}
-        className="num w-full rounded border border-edge bg-bg py-2 pl-3 pr-8 text-[12px] text-main outline-none transition-colors hover:border-accent/50 focus:border-accent sm:text-[13px]"
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-        aria-hidden="true"
-      >
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </label>
-  );
-}
+/** 价格筛选下拉项：常量表只做一次映射，避免每次渲染生成新数组 */
+const PRICE_FILTER_OPTIONS = BUILD_PRICE_RANGES.map(({ value, label }) => ({ value, label }));
 
 /**
  * 单个改枪方案卡片（复制状态就地维护，避免整个列表重渲染）
@@ -256,9 +217,11 @@ function BuildCard({ item }: { item: BuildCodeView }) {
 interface BuildCodeBrowserProps {
   /** 全部方案（构建期已关联武器、补齐面板） */
   builds: BuildCodeView[];
+  /** 全量武器（枪械筛选弹窗的数据源，来自 weapons 表，不随方案多少变化） */
+  weapons: BuildWeaponOption[];
 }
 
-export default function BuildCodeBrowser({ builds }: BuildCodeBrowserProps) {
+export default function BuildCodeBrowser({ builds, weapons }: BuildCodeBrowserProps) {
   /** 当前场景（默认烽火地带，全面战场后续补充） */
   const [scenario, setScenario] = useState<BuildScenario>('firestorm');
   /** 枪械筛选：'all' 表示不筛选，其余为武器展示名 */
@@ -267,6 +230,8 @@ export default function BuildCodeBrowser({ builds }: BuildCodeBrowserProps) {
   const [priceFilter, setPriceFilter] = useState('all');
   /** 排序方式（默认价格从高到低） */
   const [sort, setSort] = useState<string>('price-desc');
+  /** 枪械筛选弹窗是否打开 */
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   /** 各场景方案数量（Tab 角标，统计全量而非当前筛选结果） */
   const scenarioCounts = useMemo(() => {
@@ -276,19 +241,33 @@ export default function BuildCodeBrowser({ builds }: BuildCodeBrowserProps) {
     return counts;
   }, [builds]);
 
-  /** 枪械下拉项：按武器名聚合全量方案，带数量便于判断哪把枪方案多 */
-  const weaponOptions = useMemo(() => {
-    const grouped = new Map<string, number>();
-    for (const build of builds) {
-      const name = build.weapon?.name ?? build.weaponName;
-      grouped.set(name, (grouped.get(name) ?? 0) + 1);
-    }
-    const sorted = [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b, 'zh'));
-    return [
-      { value: 'all', label: '筛选枪械' },
-      ...sorted.map(([name, count]) => ({ value: name, label: `${name}（${count}）` })),
-    ];
-  }, [builds]);
+  /**
+   * 枪械筛选弹窗的数据：以武器图鉴全量武器为底，按类别分组
+   * @description 不能从方案反推：某把枪暂无方案时也要能在面板里看到（否则数据少时整栏空空），
+   *              因此直接铺 weapons 表；分组排序与去重口径统一在 lib/weapon-picker，
+   *              与录入器的枪械弹窗共用；方案里存在但武器表未收录的枪名补进「其他」，
+   *              保证这些方案仍可被筛到
+   */
+  const weaponGroups = useMemo(
+    () =>
+      buildWeaponGroups(
+        weapons,
+        builds.map((build) => ({
+          category: build.weapon?.category,
+          name: build.weapon?.name ?? build.weaponName,
+        }))
+      ),
+    [weapons, builds]
+  );
+
+  /** 关闭枪械筛选弹窗（放弃未确认的草稿选择） */
+  const closePicker = useCallback(() => setPickerOpen(false), []);
+
+  /** 确认枪械筛选：写入选中武器并关闭弹窗（'all' 表示清除筛选） */
+  const applyWeaponFilter = useCallback((weapon: string) => {
+    setWeaponFilter(weapon);
+    setPickerOpen(false);
+  }, []);
 
   /** 复位三个筛选条件（场景 Tab 属于浏览位置，不随重置变化） */
   const resetFilters = useCallback(() => {
@@ -338,23 +317,26 @@ export default function BuildCodeBrowser({ builds }: BuildCodeBrowserProps) {
         <span className="hidden text-[12px] tracking-[0.16em] text-muted sm:inline">筛选</span>
         <div className="grid flex-1 grid-cols-2 gap-2 sm:flex sm:flex-none sm:gap-2">
           <div className="col-span-2 sm:w-44">
-            <FilterSelect
-              label="按枪械筛选"
-              value={weaponFilter}
-              onChange={setWeaponFilter}
-              options={weaponOptions}
+            {/* 枪械筛选不走原生下拉：点开「分类 → 武器」双栏弹窗，与游戏内分类面板一致；
+                选中后显示枪名并截断，完整名称在弹窗里可回看 */}
+            <PickerTrigger
+              label={weaponFilter === 'all' ? '按枪械筛选' : `按枪械筛选，当前 ${weaponFilter}`}
+              text={weaponFilter === 'all' ? '筛选枪械' : weaponFilter}
+              isPlaceholder={weaponFilter === 'all'}
+              expanded={pickerOpen}
+              onClick={() => setPickerOpen(true)}
             />
           </div>
           <div className="sm:w-32">
-            <FilterSelect
+            <FilterDropdown
               label="按价格筛选"
               value={priceFilter}
               onChange={setPriceFilter}
-              options={BUILD_PRICE_RANGES.map(({ value, label }) => ({ value, label }))}
+              options={PRICE_FILTER_OPTIONS}
             />
           </div>
           <div className="sm:w-32">
-            <FilterSelect
+            <FilterDropdown
               label="排序方式"
               value={sort}
               onChange={setSort}
@@ -447,6 +429,16 @@ export default function BuildCodeBrowser({ builds }: BuildCodeBrowserProps) {
             </button>
           )}
         </div>
+      )}
+
+      {/* 枪械筛选弹窗：仅在打开时挂载，初始草稿值直接取当前筛选，无需额外的重置副作用 */}
+      {pickerOpen && (
+        <WeaponPickerDialog
+          groups={weaponGroups}
+          value={weaponFilter}
+          onClose={closePicker}
+          onConfirm={applyWeaponFilter}
+        />
       )}
     </div>
   );

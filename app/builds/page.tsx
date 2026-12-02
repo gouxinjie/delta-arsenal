@@ -64,7 +64,7 @@ export default function BuildsPage() {
         }
       />
 
-      <BuildCodeBrowser builds={builds} />
+      <BuildCodeBrowser builds={builds} weapons={weapons} />
 
       {/* 使用说明：交代复制后的操作路径与免责口径 */}
       <section

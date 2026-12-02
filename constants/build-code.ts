@@ -24,13 +24,20 @@ export function buildScenarioLabel(scenario: string): string {
   return BUILD_SCENARIOS.find((item) => item.value === scenario)?.label ?? '未知场景';
 }
 
-/** 价格区间筛选项（单位：哈夫币；max 为开区间上界） */
+/**
+ * 价格区间筛选项（单位：哈夫币；max 为开区间上界）
+ * @description 档位沿用社区「10w 左右」的说法，实际区间按每 10 万一段取相邻两档的中点：
+ *              10w左右 0–15 万、20w左右 15–25 万、30w左右 25–35 万、40w左右 35–45 万、
+ *              50w以上 45 万起；各档首尾相接，不重不漏。
+ *              标签里的 w 按设计稿保留（社区口语写法，等价于「万」），与卡片价格展示的「万」并存
+ */
 export const BUILD_PRICE_RANGES: readonly { value: string; label: string; min: number; max: number }[] = [
   { value: 'all', label: '全部价格', min: 0, max: Number.POSITIVE_INFINITY },
-  { value: 'lt100k', label: '10 万以下', min: 0, max: 100_000 },
-  { value: '100k-200k', label: '10–20 万', min: 100_000, max: 200_000 },
-  { value: '200k-300k', label: '20–30 万', min: 200_000, max: 300_000 },
-  { value: 'gt300k', label: '30 万以上', min: 300_000, max: Number.POSITIVE_INFINITY },
+  { value: 'around-100k', label: '10w左右', min: 0, max: 150_000 },
+  { value: 'around-200k', label: '20w左右', min: 150_000, max: 250_000 },
+  { value: 'around-300k', label: '30w左右', min: 250_000, max: 350_000 },
+  { value: 'around-400k', label: '40w左右', min: 350_000, max: 450_000 },
+  { value: 'above-450k', label: '50w以上', min: 450_000, max: Number.POSITIVE_INFINITY },
 ];
 
 /** 排序方式（默认按价格从高到低，符合「越贵越满改」的阅读习惯） */
