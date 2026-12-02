@@ -4,20 +4,30 @@
  *              枪械筛选走「分类 → 武器」双栏弹窗（与游戏内枪械分类面板一致），
  *              价格与排序改用自定义下拉面板（选中项强调色实底），不再依赖原生 select，
  *              卡片展示方案名、关联武器图、改装总价、方案标签与备注，底部一键复制改枪码
- *              （Clipboard API 不可用时回退 execCommand）；面板参数统一跳武器图鉴查看，不在此重复
+ *              （Clipboard API 不可用时回退 execCommand）；面板参数统一跳武器图鉴查看，不在此重复；
+ *              每张卡片带「编辑」入口，点击后打开预填的编辑抽屉，保存需入库口令
  * @author gouxinjie
  * @created 2026-11-27
- * @updated 2026-12-02（枪械筛选改为分类双栏弹窗，价格 / 排序改为自定义下拉）
+ * @updated 2026-12-02（新增卡片编辑入口，复用录入器编辑态）
  */
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import SmartImage from '@/components/commons/SmartImage';
+import BuildCodeEditor from '@/components/commons/BuildCodeEditor';
+import Drawer from '@/components/commons/Drawer';
 import FilterDropdown from '@/components/commons/FilterDropdown';
 import PickerTrigger from '@/components/commons/PickerTrigger';
 import WeaponPickerDialog from '@/components/commons/WeaponPickerDialog';
-import { IconCheck, IconCopy, IconRifle, IconReset, IconWrench } from '@/components/commons/icons';
+import {
+  IconCheck,
+  IconCopy,
+  IconEdit,
+  IconRifle,
+  IconReset,
+  IconWrench,
+} from '@/components/commons/icons';
 import {
   BUILD_PRICE_RANGES,
   BUILD_SCENARIOS,
@@ -29,7 +39,12 @@ import {
 import { copyText } from '@/lib/clipboard';
 import { formatPriceWan } from '@/lib/format';
 import { buildWeaponGroups } from '@/lib/weapon-picker';
-import type { BuildCodeView, BuildScenario, BuildWeaponOption } from '@/types/build-code';
+import type {
+  BuildCodeRecord,
+  BuildCodeView,
+  BuildScenario,
+  BuildWeaponOption,
+} from '@/types/build-code';
 
 /** 复制按钮状态：idle 待复制 / copied 成功 / failed 失败（提示手动选择） */
 type CopyState = 'idle' | 'copied' | 'failed';
@@ -43,8 +58,9 @@ const PRICE_FILTER_OPTIONS = BUILD_PRICE_RANGES.map(({ value, label }) => ({ val
  *              @layer utilities），会盖掉 Tailwind 的 hover:border-accent/40，只有专门的
  *              `.tac-panel.tac-hover-border:hover` 才能把边框提到强调色
  * @param props.item - 构建期补全后的方案展示模型
+ * @param props.onEdit - 打开编辑抽屉（保存需入库口令）
  */
-function BuildCard({ item }: { item: BuildCodeView }) {
+function BuildCard({ item, onEdit }: { item: BuildCodeView; onEdit: () => void }) {
   const [copyState, setCopyState] = useState<CopyState>('idle');
   /** 复制结果提示的自动复位定时器，卸载时必须清理 */
   const timerRef = useRef<number | null>(null);
@@ -81,21 +97,33 @@ function BuildCard({ item }: { item: BuildCodeView }) {
             )}
             {item.title}
           </h3>
-          {/* 改装总价移到标题右侧，用「23万」压缩长度；完整数字放 title，无价格时标注待补充 */}
-          <span
-            className="num shrink-0 pt-0.5 text-[15px] font-bold leading-none text-main"
-            title={
-              item.price === null
-                ? '改装总价待补充'
-                : `改装总价 ${item.price.toLocaleString('en-US')} 哈夫币`
-            }
-          >
-            {item.price === null ? (
-              <span className="text-[10px] font-normal text-muted/60">待补充</span>
-            ) : (
-              formatPriceWan(item.price)
-            )}
-          </span>
+          {/* 右侧操作组：编辑入口 + 改装总价。价格用「23万」压缩长度，完整数字放 title，无价格时标注待补充 */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onEdit}
+              aria-label={`编辑方案：${item.title}`}
+              title="编辑这套方案（保存需入库口令）"
+              className="flex h-6 items-center gap-1 rounded border border-edge/70 px-1.5 text-[11px] text-muted transition-colors hover:border-accent/60 hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60"
+            >
+              <IconEdit className="h-3 w-3" />
+              编辑
+            </button>
+            <span
+              className="num pt-0.5 text-[15px] font-bold leading-none text-main"
+              title={
+                item.price === null
+                  ? '改装总价待补充'
+                  : `改装总价 ${item.price.toLocaleString('en-US')} 哈夫币`
+              }
+            >
+              {item.price === null ? (
+                <span className="text-[10px] font-normal text-muted/60">待补充</span>
+              ) : (
+                formatPriceWan(item.price)
+              )}
+            </span>
+          </div>
         </div>
         <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
           {item.weapon ? (
@@ -223,9 +251,18 @@ interface BuildCodeBrowserProps {
   builds: BuildCodeView[];
   /** 全量武器（枪械筛选弹窗的数据源，来自 weapons 表，不随方案多少变化） */
   weapons: BuildWeaponOption[];
+  /** 原始记录（与 builds 同源），供编辑抽屉预填未被展示模型保留的字段 */
+  records: BuildCodeRecord[];
+  /** 默认录入日期（编辑记录缺 createdAt 时兜底，由服务端传入避免水合差异） */
+  defaultDate: string;
 }
 
-export default function BuildCodeBrowser({ builds, weapons }: BuildCodeBrowserProps) {
+export default function BuildCodeBrowser({
+  builds,
+  weapons,
+  records,
+  defaultDate,
+}: BuildCodeBrowserProps) {
   /** 当前场景（默认烽火地带，全面战场后续补充） */
   const [scenario, setScenario] = useState<BuildScenario>('firestorm');
   /** 枪械筛选：'all' 表示不筛选，其余为武器展示名 */
@@ -236,6 +273,37 @@ export default function BuildCodeBrowser({ builds, weapons }: BuildCodeBrowserPr
   const [sort, setSort] = useState<string>('price-desc');
   /** 枪械筛选弹窗是否打开 */
   const [pickerOpen, setPickerOpen] = useState(false);
+  /** 正在编辑的原始记录（null 表示编辑抽屉关闭） */
+  const [editing, setEditing] = useState<BuildCodeRecord | null>(null);
+  /** 编辑保存后的轻提示：抽屉关闭后仍能看到反馈 */
+  const [flash, setFlash] = useState('');
+  /** 轻提示自动消失的定时器（卸载时清理） */
+  const flashTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    },
+    []
+  );
+
+  /** 原始记录索引：卡片只持有展示模型，编辑时按 id 找回完整字段 */
+  const recordById = useMemo(() => {
+    const map = new Map<string, BuildCodeRecord>();
+    for (const record of records) map.set(record.id, record);
+    return map;
+  }, [records]);
+
+  /** 关闭编辑抽屉（放弃未提交的修改） */
+  const closeEditor = useCallback(() => setEditing(null), []);
+
+  /** 编辑保存成功：关闭抽屉并短暂提示，列表已由 router.refresh 与 revalidatePath 刷新 */
+  const handleSaved = useCallback((message: string) => {
+    setEditing(null);
+    setFlash(message);
+    if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => setFlash(''), 3600);
+  }, []);
 
   /** 各场景方案数量（Tab 角标，统计全量而非当前筛选结果） */
   const scenarioCounts = useMemo(() => {
@@ -408,9 +476,24 @@ export default function BuildCodeBrowser({ builds, weapons }: BuildCodeBrowserPr
         )}
       </p>
 
+      {/* 编辑保存反馈：抽屉关闭后仍能看到结果，稍后自动消失 */}
+      {flash && (
+        <p
+          role="status"
+          className="mb-2 flex items-center gap-1.5 rounded border border-t2/30 bg-t2/10 px-2.5 py-1.5 text-[12px] text-t2"
+        >
+          <IconCheck className="h-3.5 w-3.5 shrink-0" />
+          {flash}
+        </p>
+      )}
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-x-3 sm:gap-y-4 xl:grid-cols-3">
         {list.map((item) => (
-          <BuildCard key={item.id} item={item} />
+          <BuildCard
+            key={item.id}
+            item={item}
+            onEdit={() => setEditing(recordById.get(item.id) ?? null)}
+          />
         ))}
       </div>
 
@@ -443,6 +526,40 @@ export default function BuildCodeBrowser({ builds, weapons }: BuildCodeBrowserPr
           onClose={closePicker}
           onConfirm={applyWeaponFilter}
         />
+      )}
+
+      {/* 编辑抽屉：与录入器共用同一个表单，传入原始记录即切换为编辑态（保存需入库口令）；
+          key 用记录 id 保证切换方案时表单状态彻底重建 */}
+      {editing && (
+        <Drawer
+          open
+          onClose={closeEditor}
+          ariaLabel={`编辑改枪码：${editing.title ?? editing.weapon}`}
+          overlay="soft"
+          panelClassName="sm:w-[min(1120px,94vw)]"
+        >
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-edge/60 py-3 pl-4 pr-14">
+            <h2 className="flex items-center gap-2 text-[14px] font-semibold text-accent">
+              <span className="h-3.5 w-[3px] rounded-sm bg-accent" aria-hidden="true" />
+              编辑改枪码
+            </h2>
+            <p className="hidden text-[11px] text-muted sm:block">
+              修改后点「保存修改」，同样需要入库口令
+            </p>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+            <BuildCodeEditor
+              key={editing.id}
+              weapons={weapons}
+              existing={records}
+              defaultDate={defaultDate}
+              initial={editing}
+              embedded
+              onSaved={handleSaved}
+            />
+          </div>
+        </Drawer>
       )}
     </div>
   );

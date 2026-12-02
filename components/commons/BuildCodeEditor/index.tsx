@@ -1,12 +1,13 @@
 /**
  * @component BuildCodeEditor
- * @description 改枪码录入器：粘贴改枪码自动识别武器 / 场景，补齐方案名、价格、方案标签与备注，
+ * @description 改枪码录入 / 编辑器：粘贴改枪码自动识别武器 / 场景，补齐方案名、价格、方案标签与备注，
  *              填好口令后「直接入库」（POST /api/builds 写入 data/builds.db，列表立即刷新）；
+ *              传入 initial 时切换为编辑态：预填全部字段、id 不变、保存走 PUT，同样需要入库口令；
  *              无口令时可存本机 localStorage 草稿，并下载「已入库 + 草稿」合并的 JSON 作备份
  *              （面板数值统一由武器图鉴承载，录入器不再重复维护）
  * @author gouxinjie
  * @created 2026-11-27
- * @updated 2026-11-27（新增直接入库；字号校准、对比度与下载兼容修复）
+ * @updated 2026-12-02（支持编辑已有方案）
  */
 'use client';
 
@@ -75,6 +76,24 @@ interface ParsedBuildCode {
 }
 
 /**
+ * 按枪名匹配武器选项
+ * @param name - 记录 / 改枪码里的枪名（完整名、简称或近似写法）
+ * @param weapons - 武器选项
+ * @returns 命中的武器；未匹配返回 null
+ * @description 归一后为空时不做事先包含匹配，否则空串会命中第一把武器
+ */
+function matchWeapon(name: string, weapons: BuildWeaponOption[]): BuildWeaponOption | null {
+  const key = normalizeWeaponName(name);
+  if (!key) return null;
+  return (
+    weapons.find((item) => normalizeWeaponName(item.name) === key) ??
+    weapons.find((item) => normalizeWeaponName(item.shortName) === key) ??
+    weapons.find((item) => normalizeWeaponName(item.name).includes(key)) ??
+    null
+  );
+}
+
+/**
  * 从改枪码中解析武器 / 场景 / 编码
  * @description 枪名本身可能带连字符（ASh-12、FS-12），因此从右往左取两段：
  *              最后一段是编码、倒数第二段是场景、其余全部是枪名
@@ -99,14 +118,7 @@ function parseBuildCode(raw: string, weapons: BuildWeaponOption[]): ParsedBuildC
   const suffix = segments[segments.length - 1];
   const scenarioText = segments[segments.length - 2];
   const weaponText = segments.slice(0, -2).join('-');
-  const weaponKey = normalizeWeaponName(weaponText);
-
-  const weapon =
-    weapons.find((item) => normalizeWeaponName(item.name) === weaponKey) ??
-    weapons.find((item) => normalizeWeaponName(item.shortName) === weaponKey) ??
-    // 归一后为空时不做包含匹配，否则空串会命中第一把武器
-    (weaponKey ? weapons.find((item) => normalizeWeaponName(item.name).includes(weaponKey)) : undefined) ??
-    null;
+  const weapon = matchWeapon(weaponText, weapons);
 
   const scenario: BuildScenario | null = scenarioText.includes('烽火')
     ? 'firestorm'
@@ -130,6 +142,39 @@ function buildRecordId(weaponName: string, title: string, date: string): string 
     .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return `${base || 'build'}-${date}`;
+}
+
+/**
+ * 从方案名里提取改装总价（单位「万」）
+ * @description 方案名常见「23万」「23w」写法，录入时据此自动带出总价，省去重复输入；
+ *              只认带「万 / w」后缀的数字，避免把枪名（M4A1、K416）里的数字误判成价格
+ * @param title - 方案名
+ * @returns 万元字符串（至多 4 位整数 + 1 位小数）；识别不到或明显不是价格时返回 null
+ */
+function parseTitlePriceWan(title: string): string | null {
+  const matched = /(\d+(?:\.\d+)?)\s*(?:万|w|W)/.exec(title);
+  if (!matched) return null;
+
+  const wan = Number(matched[1]);
+  // 总价输入框只容纳 4 位整数（上限 9999 万），更长或非正数视为描述性数字，不当成价格
+  if (!Number.isFinite(wan) || wan <= 0 || wan >= 10000) return null;
+
+  const decimalPart = matched[1].split('.')[1] ?? '';
+  return decimalPart ? `${Math.trunc(wan)}.${decimalPart.slice(0, 1)}` : String(wan);
+}
+
+/**
+ * 把库内的哈夫币总价还原成「万」输入值
+ * @param price - 记录里的改装总价（哈夫币）
+ * @returns 万元字符串；缺省、非法或为 0 时返回空串
+ * @description 编辑预填专用：录入框最多 4 位整数 + 1 位小数，这里按同一口径裁剪
+ */
+function priceToWanInput(price?: number | null): string {
+  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return '';
+  const wan = price / 10000;
+  if (!Number.isFinite(wan)) return '';
+  const text = Number.isInteger(wan) ? String(wan) : wan.toFixed(1);
+  return text === '0' ? '' : text;
 }
 
 /**
@@ -198,6 +243,18 @@ interface BuildCodeEditorProps {
    * @description 为 true 时隐藏「返回改枪码列表」链接（抽屉自带关闭按钮，返回链接会造成双出口）
    */
   embedded?: boolean;
+  /**
+   * 待编辑的已有记录
+   * @default null
+   * @description 传入时切换为编辑态：预填全部字段、id 保持不变、提交走 PUT；
+   *              缺省为新建录入，走 POST 并自动分配 id
+   */
+  initial?: BuildCodeRecord | null;
+  /**
+   * 编辑保存成功后的回调
+   * @description 由抽屉调用方负责关闭抽屉与提示；新建入库不触发
+   */
+  onSaved?: (message: string) => void;
 }
 
 export default function BuildCodeEditor({
@@ -205,28 +262,36 @@ export default function BuildCodeEditor({
   existing,
   defaultDate,
   embedded = false,
+  initial = null,
+  onSaved,
 }: BuildCodeEditorProps) {
-  const [code, setCode] = useState('');
-  const [weaponId, setWeaponId] = useState('');
+  /** 是否编辑已有记录（决定预填、id 策略与提交方法） */
+  const editing = initial !== null;
+  const [code, setCode] = useState(initial?.code ?? '');
+  const [weaponId, setWeaponId] = useState(() =>
+    initial ? (matchWeapon(initial.weapon, weapons)?.id ?? '') : ''
+  );
   /** 枪械选择弹窗是否打开（与列表页筛选共用同一个双栏组件） */
   const [weaponPickerOpen, setWeaponPickerOpen] = useState(false);
-  const [scenario, setScenario] = useState<BuildScenario>('firestorm');
-  const [title, setTitle] = useState('');
+  const [scenario, setScenario] = useState<BuildScenario>(initial?.scenario ?? 'firestorm');
+  const [title, setTitle] = useState(initial?.title ?? '');
   /** 改装总价输入值，单位「万哈夫币」——入库前统一乘 10000 还原为哈夫币 */
-  const [price, setPrice] = useState('');
-  const [note, setNote] = useState('');
+  const [price, setPrice] = useState(() => priceToWanInput(initial?.price));
+  /** 总价是否由方案名自动带出：用户手动改过之后不再覆盖，避免打字时被回写 */
+  const priceAutoRef = useRef(false);
+  const [note, setNote] = useState(initial?.note ?? '');
   /** 已选方案标签（预置词 + 自定义） */
-  const [tags, setTags] = useState<string[]>([]);
+  const [tags, setTags] = useState<string[]>(initial?.tags ?? []);
   /** 自定义标签输入框内容 */
   const [tagInput, setTagInput] = useState('');
-  const [createdAt, setCreatedAt] = useState(defaultDate);
-  const [featured, setFeatured] = useState(false);
+  const [createdAt, setCreatedAt] = useState(initial?.createdAt?.trim() || defaultDate);
+  const [featured, setFeatured] = useState(initial?.featured === true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   /** 是否正在提交入库请求（提交期间禁用按钮，避免重复写入） */
   const [submitting, setSubmitting] = useState(false);
   /** 用户是否手动改过录入日期：挂载后按本机时区校准默认日期时不能覆盖用户的选择 */
-  const dateTouchedRef = useRef(false);
+  const dateTouchedRef = useRef(editing);
 
   const router = useRouter();
   /** 最近一次复制成功的目标（记录 id 或 'merged'），用于按钮文字反馈 */
@@ -286,6 +351,7 @@ export default function BuildCodeEditor({
    * @param raw - 输入框原始字符串
    */
   const handlePriceChange = (raw: string) => {
+    priceAutoRef.current = false;
     const cleaned = raw.replace(/[^\d.]/g, '');
     const [intRaw = '', ...rest] = cleaned.split('.');
     // 小数位只保留一位，多余的小数点与数字一并丢弃
@@ -308,6 +374,30 @@ export default function BuildCodeEditor({
    */
   const handlePriceBlur = () => {
     setPrice((current) => current.replace(/\.$/, ''));
+  };
+
+  /**
+   * 方案名输入处理
+   * @description 方案名里常带「23万」这类总价，边输入边同步到改装总价；
+   *              用户已手动填过价格时不覆盖，方案名里的金额被删掉时撤掉自动带出的值
+   * @param value - 输入框原始字符串
+   */
+  const handleTitleChange = (value: string) => {
+    setTitle(value);
+    // 已有手动填写的价格：保持用户输入，不被方案名改写
+    if (!priceAutoRef.current && price.trim()) return;
+
+    const wan = parseTitlePriceWan(value);
+    if (wan !== null) {
+      priceAutoRef.current = true;
+      setPrice(wan);
+      return;
+    }
+    // 方案名中已无金额：清掉此前自动带出的总价，避免留下过期数字
+    if (priceAutoRef.current) {
+      priceAutoRef.current = false;
+      setPrice('');
+    }
   };
 
   /** 输入改枪码时自动带出武器与场景（用户仍可手动改选） */
@@ -369,7 +459,8 @@ export default function BuildCodeEditor({
       : `${shortWeaponName(selectedWeapon.name)}-${scenarioLabel}-${suffix}`;
 
     return {
-      id: buildRecordId(selectedWeapon.name, title, createdAt),
+      // 编辑时沿用原 id：方案名 / 日期改动只更新字段，卡片 key 与分享锚点保持稳定
+      id: initial?.id ?? buildRecordId(selectedWeapon.name, title, createdAt),
       ...(title.trim() ? { title: title.trim() } : {}),
       weapon: selectedWeapon.name,
       scenario,
@@ -381,6 +472,7 @@ export default function BuildCodeEditor({
       code: finalCode,
     };
   }, [
+    initial?.id,
     selectedWeapon,
     parsed.suffix,
     parsed.hasPrefix,
@@ -401,6 +493,7 @@ export default function BuildCodeEditor({
     setCode('');
     setTitle('');
     setPrice('');
+    priceAutoRef.current = false;
     setNote('');
     setTags([]);
     setTagInput('');
@@ -455,9 +548,10 @@ export default function BuildCodeEditor({
   };
 
   /**
-   * 直接入库：把当前记录写入站点数据库（data/builds.db）
-   * @description 成功后服务端已 revalidatePath('/builds')，这里再 router.refresh() 让当前页面数据同步；
-   *              用命令式 fetch 而不是 Server Action，是为了把 401 / 409 等文案直接回显到表单
+   * 入库 / 保存修改：把当前记录写入站点数据库（data/builds.db）
+   * @description 新建走 POST（服务端分配 id），编辑走 PUT（id 不变）；
+   *              成功后服务端已 revalidatePath('/builds')，这里再 router.refresh() 让当前页面数据同步；
+   *              用命令式 fetch 而不是 Server Action，是为了把 401 / 404 / 409 等文案直接回显到表单
    */
   const handleSubmit = async () => {
     setNotice('');
@@ -471,7 +565,7 @@ export default function BuildCodeEditor({
     setSubmitting(true);
     try {
       const response = await fetch('/api/builds', {
-        method: 'POST',
+        method: editing ? 'PUT' : 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token.trim()}`,
@@ -479,19 +573,31 @@ export default function BuildCodeEditor({
         body: JSON.stringify(record),
       });
       const result = (await response.json()) as BuildCodeWriteResult;
+      const label = record.title ?? shortWeaponName(record.weapon);
 
       if (!result.success) {
-        setError(result.message || '入库失败，请稍后重试');
+        setError(result.message || (editing ? '保存失败，请稍后重试' : '入库失败，请稍后重试'));
         return;
       }
 
       setError('');
-      setNotice(`已入库：${record.title ?? shortWeaponName(record.weapon)}，列表已刷新`);
-      resetForm();
       router.refresh();
+
+      if (editing) {
+        // 抽屉由调用方关闭，这里把提示文案一并带出去，避免关闭后看不到反馈
+        onSaved?.(`已保存修改：${label}`);
+        return;
+      }
+
+      setNotice(`已入库：${label}，列表已刷新`);
+      resetForm();
     } catch (error) {
-      console.warn('[build-code-editor] 入库请求失败', error);
-      setError('入库失败：网络异常或服务未启动，请稍后重试');
+      console.warn(editing ? '[build-code-editor] 保存请求失败' : '[build-code-editor] 入库请求失败', error);
+      setError(
+        editing
+          ? '保存失败：网络异常或服务未启动，请稍后重试'
+          : '入库失败：网络异常或服务未启动，请稍后重试'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -504,6 +610,7 @@ export default function BuildCodeEditor({
     setScenario('firestorm');
     setTitle('');
     setPrice('');
+    priceAutoRef.current = false;
     setNote('');
     setTags([]);
     setTagInput('');
@@ -563,7 +670,12 @@ export default function BuildCodeEditor({
           <div className="flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-[13px] font-semibold text-accent">
               <span className="h-3.5 w-[3px] rounded-sm bg-accent" aria-hidden="true" />
-              录入信息
+              {editing ? '编辑信息' : '录入信息'}
+              {editing && (
+                <span className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[11px] font-normal text-accent">
+                  编辑中
+                </span>
+              )}
             </h2>
             {!embedded && (
               <Link href="/builds" className="text-[12px] text-muted transition-colors hover:text-accent">
@@ -623,13 +735,13 @@ export default function BuildCodeEditor({
               <Field label="方案名" hint="留空则用枪械简称">
                 <input
                   value={title}
-                  onChange={(event) => setTitle(event.target.value)}
+                  onChange={(event) => handleTitleChange(event.target.value)}
                   placeholder="如：全距离稳压版"
                   className={INPUT_CLASS}
                 />
               </Field>
 
-              <Field label="改装总价" hint="可留空">
+              <Field label="改装总价" hint="留空；方案名含「23万」会自动带出">
                 {/* 单位「万」内嵌在输入框右侧；用 text 而非 number——number 会带上下步进箭头，
                     且滚轮误触会改值，录入总价时容易手滑 */}
                 <div className="relative">
@@ -766,7 +878,7 @@ export default function BuildCodeEditor({
                   className={`${INPUT_CLASS} num max-w-[280px]`}
                 />
               </label>
-              <span className="text-[12px] text-muted/85">仅用于入库校验，会记在本机浏览器</span>
+              <span className="text-[12px] text-muted/85">仅用于写入校验，会记在本机浏览器</span>
             </div>
 
             {error && <p className="text-[12px] text-danger">{error}</p>}
@@ -784,15 +896,17 @@ export default function BuildCodeEditor({
                 disabled={submitting}
                 className="rounded bg-accent px-4 py-2 text-[13px] font-semibold text-[color:var(--on-accent)] transition-colors hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {submitting ? '入库中…' : '直接入库'}
+                {submitting ? (editing ? '保存中…' : '入库中…') : editing ? '保存修改' : '直接入库'}
               </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                className="rounded border border-edge px-3.5 py-2 text-[13px] text-muted transition-colors hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60"
-              >
-                存为本地草稿
-              </button>
+              {!editing && (
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  className="rounded border border-edge px-3.5 py-2 text-[13px] text-muted transition-colors hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60"
+                >
+                  存为本地草稿
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

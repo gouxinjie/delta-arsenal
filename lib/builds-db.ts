@@ -237,6 +237,31 @@ export function buildCodeExists(code: string): boolean {
 }
 
 /**
+ * 判断改枪码是否被其他记录占用（编辑时排除自身）
+ * @param code - 改枪码本体
+ * @param id - 当前记录 id
+ * @returns 存在同码的其他记录返回 true
+ */
+export function buildCodeTakenByOther(code: string, id: string): boolean {
+  const row = db()
+    .prepare('SELECT 1 AS hit FROM builds WHERE code = ? AND id <> ? LIMIT 1')
+    .get(code.trim(), id) as { hit: number } | undefined;
+  return row !== undefined;
+}
+
+/**
+ * 判断记录是否存在
+ * @param id - 记录 id
+ * @returns 存在返回 true
+ */
+export function buildRecordExists(id: string): boolean {
+  const row = db().prepare('SELECT 1 AS hit FROM builds WHERE id = ? LIMIT 1').get(id) as
+    | { hit: number }
+    | undefined;
+  return row !== undefined;
+}
+
+/**
  * 取当前记录 id 的第一个可用后缀
  * @param base - 基础 id（方案名 + 日期）
  * @returns 未被占用时返回 base，否则依次尝试 base-2、base-3…
@@ -269,6 +294,50 @@ export function insertBuildRecord(record: BuildCodeRecord): void {
       .prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
       .run(UPDATED_KEY, row.updated_at);
   })();
+}
+
+/**
+ * 更新一条方案
+ * @param record - 已完成校验与归一化的记录，`id` 为目标记录
+ * @returns 记录存在且执行了更新返回 true；id 不存在返回 false
+ * @description 编辑不改变 id，避免已有卡片 key / 分享锚点失效；
+ *              录入器不维护 author / source，记录未携带时沿用库内旧值，防止编辑抹掉历史溯源信息
+ */
+export function updateBuildRecord(record: BuildCodeRecord): boolean {
+  const instance = db();
+  const now = new Date().toISOString();
+  const row = toRow(record, now);
+  if (!row) throw new Error('记录缺少必填字段，无法更新');
+
+  const existing = instance.prepare('SELECT author, source FROM builds WHERE id = ?').get(row.id) as
+    | { author: string | null; source: string | null }
+    | undefined;
+  if (!existing) return false;
+
+  row.author = record.author ?? existing.author;
+  row.source = record.source ?? existing.source;
+
+  const changes = instance.transaction(() => {
+    const result = instance
+      .prepare(
+        `UPDATE builds SET
+           title = @title, weapon = @weapon, scenario = @scenario, price = @price,
+           code = @code, featured = @featured, created_at = @created_at,
+           note = @note, tags = @tags, author = @author, source = @source,
+           updated_at = @updated_at
+         WHERE id = @id`
+      )
+      .run(row);
+
+    if (result.changes > 0) {
+      instance
+        .prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+        .run(UPDATED_KEY, row.updated_at);
+    }
+    return result.changes;
+  })();
+
+  return changes > 0;
 }
 
 /**

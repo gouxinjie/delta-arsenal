@@ -1,17 +1,25 @@
 /**
- * @route POST /api/builds
+ * @route POST/PUT /api/builds
  * @description 改枪码写入接口：口令鉴权 → 字段归一 → 改枪码查重 → 写入 data/builds.db → 失效页面缓存。
+ *              POST 新增、PUT 按 id 更新（编辑不改变 id），两者共用同一套口令与归一逻辑。
  *              站点没有用户系统，写入权限完全由 BUILDS_WRITE_TOKEN 环境变量控制；
  *              未配置该变量时一律拒绝（fail closed），避免误开放成任何人都能灌数据的接口。
  * @author gouxinjie
  * @created 2026-11-27
- * @updated 2026-11-27
+ * @updated 2026-12-02（新增 PUT 更新）
  */
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { normalizeRecord } from '@/lib/build-codes';
-import { buildCodeExists, insertBuildRecord, nextAvailableId } from '@/lib/builds-db';
+import {
+  buildCodeExists,
+  buildCodeTakenByOther,
+  buildRecordExists,
+  insertBuildRecord,
+  nextAvailableId,
+  updateBuildRecord,
+} from '@/lib/builds-db';
 import type { BuildCodeRecord, BuildCodeWriteResult } from '@/types/build-code';
 
 /** 请求体上限：一条方案几百字节，8KB 足够拦住异常大包 */
@@ -101,5 +109,65 @@ export async function POST(request: Request): Promise<Response> {
   } catch (error) {
     console.error('[api/builds] 写入失败', error);
     return json({ success: false, code: 500, message: '写入失败，请稍后重试' }, 500);
+  }
+}
+
+/**
+ * 更新一条改枪码方案
+ * @param request - PUT 请求，body 为带原 id 的 BuildCodeRecord，header 需带 Authorization: Bearer <口令>
+ * @returns 统一响应体；成功时 data.id 为记录 id
+ * @description 记录 id 不变，方案名 / 枪械 / 日期改动只更新字段；
+ *              改枪码若与其他记录重复则拒绝，避免同码两套方案
+ */
+export async function PUT(request: Request): Promise<Response> {
+  if (!process.env.BUILDS_WRITE_TOKEN) {
+    return json(
+      { success: false, code: 503, message: '服务端未配置 BUILDS_WRITE_TOKEN，已拒绝写入' },
+      503
+    );
+  }
+  if (!isAuthorized(request)) {
+    return json({ success: false, code: 401, message: '写入口令不正确' }, 401);
+  }
+
+  const declaredLength = Number(request.headers.get('content-length') ?? 0);
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+    return json({ success: false, code: 413, message: '请求体过大' }, 413);
+  }
+
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return json({ success: false, code: 400, message: '请求体不是合法 JSON' }, 400);
+  }
+
+  const record = normalizeRecord(payload as BuildCodeRecord);
+  if (!record) {
+    return json(
+      { success: false, code: 400, message: '记录不完整：枪械、场景、改枪码缺一不可' },
+      400
+    );
+  }
+
+  try {
+    if (!buildRecordExists(record.id)) {
+      return json({ success: false, code: 404, message: '这条方案已不存在，请刷新页面' }, 404);
+    }
+    if (buildCodeTakenByOther(record.code, record.id)) {
+      return json({ success: false, code: 409, message: '这套改枪码已被其他方案使用' }, 409);
+    }
+
+    if (!updateBuildRecord(record)) {
+      return json({ success: false, code: 404, message: '这条方案已不存在，请刷新页面' }, 404);
+    }
+
+    revalidatePath('/builds');
+    revalidatePath('/');
+
+    return json({ success: true, code: 0, message: '已保存修改', data: { id: record.id } }, 200);
+  } catch (error) {
+    console.error('[api/builds] 更新失败', error);
+    return json({ success: false, code: 500, message: '保存失败，请稍后重试' }, 500);
   }
 }

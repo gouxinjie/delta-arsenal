@@ -40,6 +40,7 @@ export default function BuildsPage() {
   // 抽屉内录入器所需数据：渲染时一次性取好随页面下发，打开抽屉不再请求接口
   const weapons = getBuildWeaponOptions();
   const existing = getBuildCodeRecords();
+  const today = formatTodayDate();
   const scenarioText = BUILD_SCENARIOS.map(
     (item) => `${item.label} ${summary.byScenario[item.value] ?? 0} 套`
   ).join(' · ');
@@ -49,9 +50,7 @@ export default function BuildsPage() {
       <PageHero
         title="改枪码"
         icon={<IconWrench className="h-6 w-6" />}
-        actions={
-          <BuildCodeEntry weapons={weapons} existing={existing} defaultDate={formatTodayDate()} />
-        }
+        actions={<BuildCodeEntry weapons={weapons} existing={existing} defaultDate={today} />}
         subtitle={
           <>
             收录玩家整理的 <b className="num text-accent">{summary.total}</b> 套改枪方案（
@@ -64,7 +63,7 @@ export default function BuildsPage() {
         }
       />
 
-      <BuildCodeBrowser builds={builds} weapons={weapons} />
+      <BuildCodeBrowser builds={builds} weapons={weapons} records={existing} defaultDate={today} />
 
       {/* 使用说明：交代复制后的操作路径与免责口径 */}
       <section

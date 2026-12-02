@@ -93,7 +93,7 @@ export interface BuildWeaponOption {
 export interface BuildCodeWriteResult {
   /** 业务是否成功 */
   success: boolean;
-  /** 业务码：0 成功，其余与 HTTP 语义对齐（400 / 401 / 409 / 413 / 500 / 503） */
+  /** 业务码：0 成功，其余与 HTTP 语义对齐（400 / 401 / 404 / 409 / 413 / 500 / 503） */
   code: number;
   /** 给用户看的提示文案 */
   message: string;
