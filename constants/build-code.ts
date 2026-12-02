@@ -4,7 +4,7 @@
  *              避免两处各写一套中文文案造成筛选值与展示不一致。
  * @author gouxinjie
  * @created 2026-11-27
- * @updated 2026-11-27
+ * @updated 2026-12-02（超高射速改用独立黄绿色，避免与「满改神器」同色）
  */
 
 import type { BuildScenario } from '@/types/build-code';
@@ -73,7 +73,7 @@ export const BUILD_TAG_OPTIONS: readonly BuildTagOption[] = [
   { label: '满改神器', className: 'border-t5/35 bg-t5/12 text-t5' },
   { label: '后坐力稳', className: 'border-t3/35 bg-t3/12 text-t3' },
   { label: '架枪稳定', className: 'border-tone-magenta/35 bg-tone-magenta/12 text-tone-magenta' },
-  { label: '超高射速', className: 'border-warn/35 bg-warn/12 text-warn' },
+  { label: '超高射速', className: 'border-tone-lime/35 bg-tone-lime/12 text-tone-lime' },
   { label: '中近距离', className: 'border-t1/35 bg-t1/10 text-t1' },
   { label: '火力压制', className: 'border-accent/35 bg-accent/12 text-accent' },
 ];
