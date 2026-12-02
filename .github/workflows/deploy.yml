@@ -53,6 +53,10 @@ jobs:
             set -e
             source ~/.nvm/nvm.sh
             nvm use 22.23.2
+            # 非交互 shell 不加载 .bashrc，且 pnpm/pm2 可能装在旧的 Node 版本 bin 下，
+            # 这里按需装到当前 Node 22 的全局目录（幂等，已装则跳过）
+            command -v pnpm >/dev/null 2>&1 || npm i -g pnpm@10.24.0
+            command -v pm2 >/dev/null 2>&1 || npm i -g pm2
             cd /var/www/delta
             pnpm install --frozen-lockfile
             pnpm run sync
