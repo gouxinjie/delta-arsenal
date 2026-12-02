@@ -57,8 +57,14 @@ jobs:
             # 这里按需装到当前 Node 22 的全局目录（幂等，已装则跳过）
             command -v pnpm >/dev/null 2>&1 || npm i -g pnpm@10.24.0
             command -v pm2 >/dev/null 2>&1 || npm i -g pm2
+            # better-sqlite3 官方预编译包要求 glibc >= 2.33，Aliyun Linux 3 只有 2.32，
+            # 必须强制源码编译；node-gyp 的 headers 走国内镜像，否则 nodejs.org 常超时
+            export npm_config_build_from_source=true
+            export npm_config_disturl=https://npmmirror.com/mirrors/node
             cd /var/www/delta
             pnpm install --frozen-lockfile
+            # 已存在的旧二进制若与当前 glibc 不兼容（历史上装过预编译包），自动重编一次
+            node -e "require('better-sqlite3')" 2>/dev/null || pnpm rebuild better-sqlite3
             pnpm run sync
             pnpm run build
             pm2 startOrReload ecosystem.config.cjs --update-env
