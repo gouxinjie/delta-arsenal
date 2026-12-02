@@ -1,0 +1,67 @@
+# 三角洲军械库 — ECS 自动部署
+# 流程：push main → Actions 通过 SSH 把代码 rsync 到服务器 → 在服务器上 install/sync/build → PM2 重载 → 健康检查
+# 设计取舍：构建必须发生在 ECS 上。better-sqlite3 是原生模块，GitHub runner（Ubuntu 22.04, glibc 2.35）
+# 编译出的 .node 在 Aliyun Linux（glibc 2.32）上不可用；且 sync 需要访问国内/海外源站，服务器侧更可控。
+name: Deploy to ECS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 同一时刻只允许一个部署任务，避免两次构建互相覆盖
+concurrency:
+  group: deploy-ecs
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 准备 SSH
+        env:
+          SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
+          SSH_HOST: ${{ secrets.ECS_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          # 用 printf 保留多行私钥换行，直接 echo 会破坏 PEM 结构导致 error in libcrypto
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts
+
+      # 服务器不需要访问 GitHub：代码由 runner 推送过去
+      # 必须排除 builds.db（运行时库，线上录入数据）与 .env.production（写入口令），
+      # 否则 --delete 会把它们从服务器删除
+      - name: 同步代码到 ECS
+        run: |
+          rsync -az --delete \
+            --exclude '.git' \
+            --exclude 'node_modules' \
+            --exclude '.next' \
+            --exclude 'tmp' \
+            --exclude 'data/builds.db' \
+            --exclude '.env.production' \
+            --exclude '.env.local' \
+            -e "ssh -i ~/.ssh/deploy_key" \
+            ./ ${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }}:/var/www/delta/
+
+      - name: 服务器构建并重载进程
+        run: |
+          ssh -i ~/.ssh/deploy_key ${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }} '
+            set -e
+            source ~/.nvm/nvm.sh
+            nvm use 22.23.2
+            cd /var/www/delta
+            pnpm install --frozen-lockfile
+            pnpm run sync
+            pnpm run build
+            pm2 startOrReload ecosystem.config.cjs --update-env
+          '
+
+      # 任何一步失败都不会执行到这里，线上保持旧版本
+      - name: 健康检查
+        run: |
+          ssh -i ~/.ssh/deploy_key ${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }} \
+            'curl -fsS -o /dev/null http://127.0.0.1:3800/'
