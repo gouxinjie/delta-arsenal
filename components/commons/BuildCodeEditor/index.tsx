@@ -585,7 +585,7 @@ export default function BuildCodeEditor({
 
       if (editing) {
         // 抽屉由调用方关闭，这里把提示文案一并带出去，避免关闭后看不到反馈
-        onSaved?.(`已保存修改：${label}`);
+        onSaved?.(`修改成功：${label}，列表已刷新`);
         return;
       }
 

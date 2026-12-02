@@ -476,15 +476,18 @@ export default function BuildCodeBrowser({
         )}
       </p>
 
-      {/* 编辑保存反馈：抽屉关闭后仍能看到结果，稍后自动消失 */}
+      {/* 编辑保存成功提示：固定定位，不受页面滚动位置影响；3.6s 后自动消失 */}
       {flash && (
-        <p
+        <div
           role="status"
-          className="mb-2 flex items-center gap-1.5 rounded border border-t2/30 bg-t2/10 px-2.5 py-1.5 text-[12px] text-t2"
+          aria-live="polite"
+          className="anim-fade pointer-events-none fixed bottom-5 left-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-[420px] -translate-x-1/2 sm:bottom-6"
         >
-          <IconCheck className="h-3.5 w-3.5 shrink-0" />
-          {flash}
-        </p>
+          <div className="flex items-center gap-2 rounded-lg border border-t2/40 bg-panel px-3.5 py-2.5 text-[13px] text-t2 [box-shadow:var(--drawer-shadow)]">
+            <IconCheck className="h-4 w-4 shrink-0" />
+            <span className="min-w-0">{flash}</span>
+          </div>
+        </div>
       )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-x-3 sm:gap-y-4 xl:grid-cols-3">
