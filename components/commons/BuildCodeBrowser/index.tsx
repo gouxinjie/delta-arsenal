@@ -23,6 +23,7 @@ import {
   BUILD_SCENARIOS,
   BUILD_SORT_OPTIONS,
   BUILD_TAG_BASE_CLASS,
+  BUILD_TAG_CARD_CLASS,
   getBuildTagClass,
 } from '@/constants/build-code';
 import { copyText } from '@/lib/clipboard';
@@ -151,7 +152,10 @@ function BuildCard({ item }: { item: BuildCodeView }) {
         {item.tags.length > 0 && (
           <ul className="flex flex-wrap gap-1.5">
             {item.tags.map((tag) => (
-              <li key={tag} className={`${BUILD_TAG_BASE_CLASS} ${getBuildTagClass(tag)}`}>
+              <li
+                key={tag}
+                className={`${BUILD_TAG_BASE_CLASS} ${BUILD_TAG_CARD_CLASS} ${getBuildTagClass(tag)}`}
+              >
                 {tag}
               </li>
             ))}

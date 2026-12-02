@@ -77,9 +77,15 @@ export const BUILD_TAG_OPTIONS: readonly BuildTagOption[] = [
   { label: '火力压制', className: 'border-accent/35 bg-accent/12 text-accent' },
 ];
 
-/** 标签胶囊的基础类名（边框宽度 / 圆角 / 字号），配色由 getBuildTagClass 追加 */
+/** 标签胶囊基础类名（边框 / 圆角 / 字重），字号与内距由使用场景各自决定 */
 export const BUILD_TAG_BASE_CLASS =
-  'rounded-[4px] border px-2.5 py-1 text-[12px] font-medium leading-none';
+  'inline-flex items-center rounded-[4px] border font-medium leading-none';
+
+/** 卡片标签尺寸：列表卡片与录入预览共用，保持紧凑、一行能放下更多标签 */
+export const BUILD_TAG_CARD_CLASS = 'px-2.5 py-1 text-[12px]';
+
+/** 录入器可选标签尺寸：可点击控件，比卡片标签放大一档便于点按与辨认 */
+export const BUILD_TAG_PICKER_CLASS = 'px-3 py-1.5 text-[13px]';
 
 /** 未登记的自定义标签配色：中性灰蓝，避免与预置的语义色混淆 */
 export const BUILD_TAG_FALLBACK_CLASS = 'border-edge bg-panel-hi text-muted';

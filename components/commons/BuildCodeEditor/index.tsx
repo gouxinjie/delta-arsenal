@@ -22,9 +22,11 @@ import { IconCopy, IconRifle } from '@/components/commons/icons';
 import {
   BUILD_SCENARIOS,
   BUILD_TAG_BASE_CLASS,
+  BUILD_TAG_CARD_CLASS,
   BUILD_TAG_LIMIT,
   BUILD_TAG_MAX_LENGTH,
   BUILD_TAG_OPTIONS,
+  BUILD_TAG_PICKER_CLASS,
   buildScenarioLabel,
   getBuildTagClass,
 } from '@/constants/build-code';
@@ -54,9 +56,9 @@ import type {
 /** 改枪码尾段格式：游戏生成的编码为 12–32 位字母数字 */
 const CODE_PATTERN = /^[0-9A-Za-z]{12,32}$/;
 
-/** 表单控件统一样式（14px 为暗色面板下正文舒适档，15px 会让下拉与输入框显得空旷） */
+/** 表单控件统一样式：内距与自绘触发器（PickerTrigger md）保持一致，避免输入框与下拉/弹窗触发器差 3px 高 */
 const INPUT_CLASS =
-  'w-full rounded border border-edge bg-bg px-3 py-2 text-[14px] text-main outline-none transition-colors placeholder:text-muted/60 focus:border-accent';
+  'w-full rounded border border-edge bg-bg px-3 py-1.5 text-[14px] text-main outline-none transition-colors placeholder:text-muted/60 focus:border-accent';
 
 /** 改枪码解析结果 */
 interface ParsedBuildCode {
@@ -695,7 +697,7 @@ export default function BuildCodeEditor({
                       type="button"
                       aria-pressed={active}
                       onClick={() => toggleTag(tag)}
-                      className={`${BUILD_TAG_BASE_CLASS} transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60 ${
+                      className={`${BUILD_TAG_BASE_CLASS} ${BUILD_TAG_PICKER_CLASS} transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60 ${
                         active
                           ? `${getBuildTagClass(tag)} hover:opacity-85`
                           : 'border-edge bg-bg text-muted hover:border-accent/60 hover:text-accent'
@@ -707,7 +709,10 @@ export default function BuildCodeEditor({
                 })}
               </div>
 
-              <div className="mt-2 flex gap-1.5">
+              {/* 自定义标签：输入框与「添加」拼成一个分段控件——直接复用 INPUT_CLASS 时
+                  输入框的 w-full 会把按钮挤出容器右缘（窄屏尤其明显），且 42px 的空输入框
+                  与上方 12px 标签胶囊节奏不搭，这里改用紧凑高度并让两者共用边框 */}
+              <div className="mt-2 flex items-stretch">
                 <input
                   value={tagInput}
                   onChange={(event) => setTagInput(event.target.value)}
@@ -721,12 +726,13 @@ export default function BuildCodeEditor({
                   maxLength={BUILD_TAG_MAX_LENGTH}
                   placeholder="自定义标签，回车添加"
                   aria-label="自定义方案标签"
-                  className={INPUT_CLASS}
+                  className="min-w-0 flex-1 rounded-l border border-r-0 border-edge bg-bg px-3 py-1.5 text-[14px] text-main outline-none transition-colors placeholder:text-muted/60 focus:border-accent"
                 />
                 <button
                   type="button"
                   onClick={addTag}
-                  className="shrink-0 rounded border border-edge px-3.5 text-[13px] text-muted transition-colors hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60"
+                  disabled={!tagInput.trim()}
+                  className="shrink-0 rounded-r border border-edge px-3.5 text-[14px] text-muted transition-colors hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent/60 disabled:cursor-not-allowed disabled:text-muted/40 disabled:hover:border-edge disabled:hover:text-muted/40"
                 >
                   添加
                 </button>
@@ -859,7 +865,10 @@ export default function BuildCodeEditor({
                 {tags.length > 0 && (
                   <ul className="mt-1.5 flex flex-wrap gap-1.5">
                     {tags.map((tag) => (
-                      <li key={tag} className={`${BUILD_TAG_BASE_CLASS} ${getBuildTagClass(tag)}`}>
+                      <li
+                        key={tag}
+                        className={`${BUILD_TAG_BASE_CLASS} ${BUILD_TAG_CARD_CLASS} ${getBuildTagClass(tag)}`}
+                      >
                         {tag}
                       </li>
                     ))}

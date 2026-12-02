@@ -46,10 +46,10 @@ interface PickerTriggerProps {
   ref?: Ref<HTMLButtonElement>;
 }
 
-/** 尺寸对应的内距与字号：sm 跟随筛选栏，md 与 INPUT_CLASS 保持同高 */
+/** 尺寸对应的内距与字号：sm 跟随筛选栏，md 与录入器 INPUT_CLASS 保持同高 */
 const SIZE_CLASS: Record<'sm' | 'md', string> = {
   sm: 'py-2 pl-3 pr-2.5 text-[12px] sm:text-[13px]',
-  md: 'form-control px-3 py-2 text-[14px]',
+  md: 'form-control px-3 py-1.5 text-[14px]',
 };
 
 export default function PickerTrigger({
