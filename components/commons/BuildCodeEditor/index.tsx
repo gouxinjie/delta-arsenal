@@ -251,6 +251,13 @@ interface BuildCodeEditorProps {
    */
   initial?: BuildCodeRecord | null;
   /**
+   * 编辑预填的武器 id（由列表卡片解析后传入）
+   * @default ''
+   * @description 记录里的 weapon 可能是玩家别名，编辑器自身的名称匹配覆盖不全；
+   *              优先使用展示层已解析的 id，缺失时才回退到名称匹配
+   */
+  initialWeaponId?: string;
+  /**
    * 编辑保存成功后的回调
    * @description 由抽屉调用方负责关闭抽屉与提示；新建入库不触发
    */
@@ -263,14 +270,20 @@ export default function BuildCodeEditor({
   defaultDate,
   embedded = false,
   initial = null,
+  initialWeaponId = '',
   onSaved,
 }: BuildCodeEditorProps) {
   /** 是否编辑已有记录（决定预填、id 策略与提交方法） */
   const editing = initial !== null;
   const [code, setCode] = useState(initial?.code ?? '');
-  const [weaponId, setWeaponId] = useState(() =>
-    initial ? (matchWeapon(initial.weapon, weapons)?.id ?? '') : ''
-  );
+  const [weaponId, setWeaponId] = useState(() => {
+    if (!initial) return '';
+    // 卡片已按别名解析出武器时直接用它的 id，避免别名（如「维克托」）无法预填
+    if (initialWeaponId && weapons.some((weapon) => weapon.id === initialWeaponId)) {
+      return initialWeaponId;
+    }
+    return matchWeapon(initial.weapon, weapons)?.id ?? '';
+  });
   /** 枪械选择弹窗是否打开（与列表页筛选共用同一个双栏组件） */
   const [weaponPickerOpen, setWeaponPickerOpen] = useState(false);
   const [scenario, setScenario] = useState<BuildScenario>(initial?.scenario ?? 'firestorm');
@@ -279,6 +292,8 @@ export default function BuildCodeEditor({
   const [price, setPrice] = useState(() => priceToWanInput(initial?.price));
   /** 总价是否由方案名自动带出：用户手动改过之后不再覆盖，避免打字时被回写 */
   const priceAutoRef = useRef(false);
+  /** 用户是否手动改过总价：编辑时未改价要沿用库内原值，避免一位小数精度把零头抹掉 */
+  const [priceDirty, setPriceDirty] = useState(false);
   const [note, setNote] = useState(initial?.note ?? '');
   /** 已选方案标签（预置词 + 自定义） */
   const [tags, setTags] = useState<string[]>(initial?.tags ?? []);
@@ -352,6 +367,7 @@ export default function BuildCodeEditor({
    */
   const handlePriceChange = (raw: string) => {
     priceAutoRef.current = false;
+    setPriceDirty(true);
     const cleaned = raw.replace(/[^\d.]/g, '');
     const [intRaw = '', ...rest] = cleaned.split('.');
     // 小数位只保留一位，多余的小数点与数字一并丢弃
@@ -458,13 +474,20 @@ export default function BuildCodeEditor({
       ? code.trim().replace(/[－–—]/g, '-')
       : `${shortWeaponName(selectedWeapon.name)}-${scenarioLabel}-${suffix}`;
 
+    // 编辑且用户没动过总价时沿用库内原值：输入框只保留一位小数（千位精度），
+    // 直接把 23550 这类价格回写会变成 24000，仅改备注也会误改价格
+    const effectivePrice =
+      initial && !priceDirty && typeof initial.price === 'number' && Number.isFinite(initial.price)
+        ? initial.price
+        : priceValue;
+
     return {
       // 编辑时沿用原 id：方案名 / 日期改动只更新字段，卡片 key 与分享锚点保持稳定
       id: initial?.id ?? buildRecordId(selectedWeapon.name, title, createdAt),
       ...(title.trim() ? { title: title.trim() } : {}),
       weapon: selectedWeapon.name,
       scenario,
-      ...(priceValue !== null ? { price: priceValue } : {}),
+      ...(effectivePrice !== null ? { price: effectivePrice } : {}),
       ...(createdAt ? { createdAt } : {}),
       ...(featured ? { featured: true } : {}),
       ...(note.trim() ? { note: note.trim() } : {}),
@@ -472,7 +495,8 @@ export default function BuildCodeEditor({
       code: finalCode,
     };
   }, [
-    initial?.id,
+    initial,
+    priceDirty,
     selectedWeapon,
     parsed.suffix,
     parsed.hasPrefix,
@@ -494,6 +518,7 @@ export default function BuildCodeEditor({
     setTitle('');
     setPrice('');
     priceAutoRef.current = false;
+    setPriceDirty(false);
     setNote('');
     setTags([]);
     setTagInput('');
@@ -611,6 +636,7 @@ export default function BuildCodeEditor({
     setTitle('');
     setPrice('');
     priceAutoRef.current = false;
+    setPriceDirty(false);
     setNote('');
     setTags([]);
     setTagInput('');

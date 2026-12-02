@@ -4,7 +4,7 @@
  *              数据来自运行时数据库 data/builds.db（人工录入），渲染时关联武器图鉴的图片与口径
  * @author gouxinjie
  * @created 2026-11-27
- * @updated 2026-11-27（改为 ISR：录入后接口 revalidatePath 立即刷新）
+ * @updated 2026-12-02（向浏览器组件下发编辑所需的原始记录与默认日期）
  */
 
 import BuildCodeBrowser from '@/components/commons/BuildCodeBrowser';

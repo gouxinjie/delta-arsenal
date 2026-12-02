@@ -275,6 +275,8 @@ export default function BuildCodeBrowser({
   const [pickerOpen, setPickerOpen] = useState(false);
   /** 正在编辑的原始记录（null 表示编辑抽屉关闭） */
   const [editing, setEditing] = useState<BuildCodeRecord | null>(null);
+  /** 编辑记录在卡片上解析出的武器 id：记录里的枪名是别名时也能正确预填 */
+  const [editingWeaponId, setEditingWeaponId] = useState('');
   /** 编辑保存后的轻提示：抽屉关闭后仍能看到反馈 */
   const [flash, setFlash] = useState('');
   /** 轻提示自动消失的定时器（卸载时清理） */
@@ -295,7 +297,31 @@ export default function BuildCodeBrowser({
   }, [records]);
 
   /** 关闭编辑抽屉（放弃未提交的修改） */
-  const closeEditor = useCallback(() => setEditing(null), []);
+  const closeEditor = useCallback(() => {
+    setEditing(null);
+    setEditingWeaponId('');
+  }, []);
+
+  /**
+   * 打开编辑抽屉
+   * @param id - 记录 id
+   * @param weaponId - 卡片上已解析的武器 id；记录里的枪名是别名时也能正确预填
+   * @description 打开前清掉上一条保存提示，避免 toast 叠在新抽屉之上
+   */
+  const openEditor = useCallback(
+    (id: string, weaponId: string) => {
+      const record = recordById.get(id);
+      if (!record) return;
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = null;
+      }
+      setFlash('');
+      setEditingWeaponId(weaponId);
+      setEditing(record);
+    },
+    [recordById]
+  );
 
   /** 编辑保存成功：关闭抽屉并短暂提示，列表已由 router.refresh 与 revalidatePath 刷新 */
   const handleSaved = useCallback((message: string) => {
@@ -495,7 +521,7 @@ export default function BuildCodeBrowser({
           <BuildCard
             key={item.id}
             item={item}
-            onEdit={() => setEditing(recordById.get(item.id) ?? null)}
+            onEdit={() => openEditor(item.id, item.weapon?.id ?? '')}
           />
         ))}
       </div>
@@ -537,7 +563,7 @@ export default function BuildCodeBrowser({
         <Drawer
           open
           onClose={closeEditor}
-          ariaLabel={`编辑改枪码：${editing.title ?? editing.weapon}`}
+          ariaLabel={`编辑改枪码：${editing.title?.trim() || editing.weapon}`}
           overlay="soft"
           panelClassName="sm:w-[min(1120px,94vw)]"
         >
@@ -558,6 +584,7 @@ export default function BuildCodeBrowser({
               existing={records}
               defaultDate={defaultDate}
               initial={editing}
+              initialWeaponId={editingWeaponId}
               embedded
               onSaved={handleSaved}
             />

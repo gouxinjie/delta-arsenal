@@ -7,7 +7,7 @@
  *              播种完成写 meta 标记，后续即使用户清空记录也不会被自动还原。
  * @author gouxinjie
  * @created 2026-11-27
- * @updated 2026-11-27
+ * @updated 2026-12-02（新增按 id 更新能力）
  */
 
 import Database from 'better-sqlite3';
