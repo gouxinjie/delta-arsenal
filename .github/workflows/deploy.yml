@@ -49,35 +49,33 @@ jobs:
 
       - name: 服务器构建并重载进程
         run: |
-          ssh -i ~/.ssh/deploy_key ${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }} '
-            set -e
-            source ~/.nvm/nvm.sh
-            nvm use 22.23.2
-            # 非交互 shell 不加载 .bashrc，且 pnpm/pm2 可能装在旧的 Node 版本 bin 下，
-            # 这里按需装到当前 Node 22 的全局目录（幂等，已装则跳过）
-            command -v pnpm >/dev/null 2>&1 || npm i -g pnpm@10.24.0
-            command -v pm2 >/dev/null 2>&1 || npm i -g pm2
-            # node-gyp 下载 Node 头文件走国内镜像（nodejs.org 在国内常超时）
-            export npm_config_disturl=https://npmmirror.com/mirrors/node
-            cd /var/www/delta
-            pnpm install --frozen-lockfile
-            # better-sqlite3 v13 的预编译包随 npm tarball 分发，要求 glibc >= 2.33，
-            # 而 Aliyun Linux 3 只有 2.32；且其 binding.gyp 检测到自带 prebuild 时
-            # 会把编译目标降级为 type:none（即空操作），因此 pnpm rebuild 无效，
-            # 必须显式 --force_build=1 才会真正编译出 build/Release 下的二进制。
-            if ! node -e "new (require('better-sqlite3'))(':memory:')" >/dev/null 2>&1; then
-              PKG_DIR=$(node -p "require('path').dirname(require.resolve('better-sqlite3/package.json'))")
-              echo "预编译包不可用，开始源码编译 better-sqlite3: $PKG_DIR"
-              cd "$PKG_DIR"
-              npx --yes node-gyp rebuild --release --force_build=1 --jobs=2
-              cd /var/www/delta
-              node -e "new (require('better-sqlite3'))(':memory:')" >/dev/null
-              echo "better-sqlite3 源码编译完成"
-            fi
-            pnpm run sync
-            pnpm run build
-            pm2 startOrReload ecosystem.config.cjs --update-env
-          '
+          ssh -i ~/.ssh/deploy_key ${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }} bash -s <<'REMOTE'
+          set -e
+          source ~/.nvm/nvm.sh
+          nvm use 22.23.2
+          # 非交互 shell 不加载 .bashrc，且 pnpm/pm2 可能装在旧的 Node 版本 bin 下，
+          # 这里按需装到当前 Node 22 的全局目录（幂等，已装则跳过）
+          command -v pnpm >/dev/null 2>&1 || npm i -g pnpm@10.24.0
+          command -v pm2 >/dev/null 2>&1 || npm i -g pm2
+          # node-gyp 下载 Node 头文件走国内镜像（nodejs.org 在国内常超时）
+          export npm_config_disturl=https://npmmirror.com/mirrors/node
+          cd /var/www/delta
+          pnpm install --frozen-lockfile
+          # better-sqlite3 v13 的预编译包随 npm tarball 分发，要求 glibc >= 2.33，
+          # 而 Aliyun Linux 3 只有 2.32；且其 binding.gyp 检测到自带 prebuild 时
+          # 会把编译目标降级为 type:none（即空操作），因此 pnpm rebuild 无效，
+          # 必须显式 --force_build=1 才会真正编译出 build/Release 下的二进制。
+          if ! node -e "new (require('better-sqlite3'))(':memory:')" >/dev/null 2>&1; then
+            PKG_DIR=$(node -p "require('path').dirname(require.resolve('better-sqlite3/package.json'))")
+            echo "预编译包不可用，开始源码编译 better-sqlite3: $PKG_DIR"
+            ( cd "$PKG_DIR" && npx --yes node-gyp rebuild --release --force_build=1 --jobs=2 )
+            node -e "new (require('better-sqlite3'))(':memory:')" >/dev/null
+            echo "better-sqlite3 源码编译完成"
+          fi
+          pnpm run sync
+          pnpm run build
+          pm2 startOrReload ecosystem.config.cjs --update-env
+          REMOTE
 
       # 任何一步失败都不会执行到这里，线上保持旧版本
       - name: 健康检查
