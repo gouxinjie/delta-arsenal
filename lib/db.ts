@@ -94,20 +94,6 @@ export function getAllWeapons(): WeaponRow[] {
 }
 
 /**
- * 读取某武器可用的弹药
- * @param weaponId - 武器 objectID
- * @returns 弹药列表（按穿透等级降序）
- */
-export function getAmmoOfWeapon(weaponId: string): AmmoRow[] {
-  return db()
-    .prepare(
-      `SELECT a.* FROM ammo a JOIN ammo_weapons aw ON aw.ammo_id = a.id
-       WHERE aw.weapon_id = ? ORDER BY a.pen_level DESC`
-    )
-    .all(weaponId) as AmmoRow[];
-}
-
-/**
  * 读取「武器 -> 可用弹药」映射（构建期一次性取全量，避免逐把武器查询造成 N+1）
  * @returns 以武器 objectID 为键的弹药行数组（组内按穿透等级降序），无关联武器不出现在键中
  */

@@ -5,7 +5,7 @@
  *       新增口径或槽位只需补一行 JSON，避免前端与脚本两份映射漂移。
  * @author gouxinjie
  * @created 2026-11-25
- * @updated 2026-11-27
+ * @updated 2026-12-03（移除未使用的 tierTextClass / tierBorderClass 及其色板）
  */
 
 import CALIBER_ICON_FILES from '@/constants/caliber-icons.json';
@@ -22,18 +22,6 @@ export const CALIBER_ICON: Record<string, string> = Object.fromEntries(
 
 /** 品阶主题色变量，索引 = 品阶 - 1（红品阶 / 穿 6 起为专属弹，单独取 --danger）；对外请用 tierColor() */
 const TIER_COLORS = ['var(--t1)', 'var(--t2)', 'var(--t3)', 'var(--t4)', 'var(--t5)'] as const;
-
-/** 品阶 Tailwind 文字色类，索引 = 品阶 - 1，与 TIER_COLORS 一一对应；对外请用 tierTextClass() */
-const TIER_TEXT_CLASS = ['text-t1', 'text-t2', 'text-t3', 'text-t4', 'text-t5'] as const;
-
-/** 品阶 Tailwind 左侧描边类，索引 = 品阶 - 1；对外请用 tierBorderClass() */
-const TIER_BORDER_CLASS = [
-  'border-l-t1',
-  'border-l-t2',
-  'border-l-t3',
-  'border-l-t4',
-  'border-l-t5',
-] as const;
 
 /** 品阶原始名 -> 展示标签（橙 / 金同属金色品阶） */
 export const RARITY_LABEL: Record<string, string> = {
@@ -63,24 +51,6 @@ function tierIndex(tier: number | null | undefined): number {
  */
 export function tierColor(tier: number | null | undefined): string {
   return TIER_COLORS[tierIndex(tier)];
-}
-
-/**
- * 品阶 -> Tailwind 文字色类名
- * @param tier - 品阶 1-5，null 表示专属弹
- * @returns 类名，如 text-t3
- */
-export function tierTextClass(tier: number | null | undefined): string {
-  return TIER_TEXT_CLASS[tierIndex(tier)];
-}
-
-/**
- * 品阶 -> Tailwind 左侧描边类名
- * @param tier - 品阶 1-5，null 表示专属弹
- * @returns 类名，如 border-l-t3
- */
-export function tierBorderClass(tier: number | null | undefined): string {
-  return TIER_BORDER_CLASS[tierIndex(tier)];
 }
 
 /**

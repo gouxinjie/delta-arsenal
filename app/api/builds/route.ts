@@ -38,6 +38,35 @@ function revalidateBuildDetail(id: string): void {
 }
 
 /**
+ * 刷新写入后受影响的页面缓存
+ * @param id - 方案 id（可能含中文 / 空格）
+ * @description 仅在数据已经落库后调用；缓存刷新属于「锦上添花」，
+ *              失败时只记日志、不改变写入结果，否则用户会看到「失败」却已入库，
+ *              重试时又撞上 409「已收录」，语义自相矛盾（详情页另有 60s ISR 兜底）
+ */
+function refreshPages(id: string): void {
+  try {
+    revalidatePath('/builds');
+    revalidateBuildDetail(id);
+    revalidatePath('/');
+  } catch (error) {
+    console.error('[api/builds] 页面缓存刷新失败（数据已写入，等待 ISR 兜底）', error);
+  }
+}
+
+/**
+ * 判断异常是否为唯一索引冲突
+ * @param error - 捕获到的异常
+ * @returns code 列重复（SQLITE_CONSTRAINT_UNIQUE）时返回 true
+ * @description better-sqlite3 的 SqliteError 在扩展码层面区分 UNIQUE 与 PRIMARYKEY：
+ *              只有 code 重复才对应「已收录」，主键撞车属于并发分配 id，不能误报成同码
+ */
+function isUniqueViolation(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (error as Error & { code?: unknown }).code === 'SQLITE_CONSTRAINT_UNIQUE';
+}
+
+/**
  * 校验写入口令
  * @param request - 原始请求
  * @returns 口令正确返回 true；未配置口令或口令为空一律 false
@@ -113,13 +142,15 @@ export async function POST(request: Request): Promise<Response> {
     const id = nextAvailableId(record.id);
     insertBuildRecord({ ...record, id });
 
-    // ISR 缓存按需失效：列表页、详情页与首页概览立刻重新渲染，不需要重新构建
-    revalidatePath('/builds');
-    revalidateBuildDetail(id);
-    revalidatePath('/');
+    // 数据已落库：refreshPages 内部吞掉缓存异常，不能让「已入库」被刷新失败改写成 500
+    refreshPages(id);
 
     return json({ success: true, code: 0, message: '已入库', data: { id } }, 200);
   } catch (error) {
+    // 唯一索引是并发场景的最后一道兜底：查重与插入之间存在窗口，命中后按「已收录」返回
+    if (isUniqueViolation(error)) {
+      return json({ success: false, code: 409, message: '这套改枪码已收录，无需重复录入' }, 409);
+    }
     console.error('[api/builds] 写入失败', error);
     return json({ success: false, code: 500, message: '写入失败，请稍后重试' }, 500);
   }
@@ -175,12 +206,15 @@ export async function PUT(request: Request): Promise<Response> {
       return json({ success: false, code: 404, message: '这条方案已不存在，请刷新页面' }, 404);
     }
 
-    revalidatePath('/builds');
-    revalidateBuildDetail(record.id);
-    revalidatePath('/');
+    // 数据已落库：refreshPages 内部吞掉缓存异常，保存结果不因刷新失败变成 500
+    refreshPages(record.id);
 
     return json({ success: true, code: 0, message: '已保存修改', data: { id: record.id } }, 200);
   } catch (error) {
+    // 并发编辑时「查重 → 更新」之间仍可能被插入同码记录，由唯一索引兜底
+    if (isUniqueViolation(error)) {
+      return json({ success: false, code: 409, message: '这套改枪码已被其他方案使用' }, 409);
+    }
     console.error('[api/builds] 更新失败', error);
     return json({ success: false, code: 500, message: '保存失败，请稍后重试' }, 500);
   }

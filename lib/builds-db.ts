@@ -7,7 +7,7 @@
  *              播种完成写 meta 标记，后续即使用户清空记录也不会被自动还原。
  * @author gouxinjie
  * @created 2026-11-27
- * @updated 2026-12-02（新增按 id 更新能力）
+ * @updated 2026-12-03（新增 code 唯一索引兜底，防止并发写入重复方案）
  */
 
 import Database from 'better-sqlite3';
@@ -177,6 +177,30 @@ function seedIfNeeded(instance: Database.Database): void {
 }
 
 /**
+ * 建立改枪码唯一索引（历史库存在重复时自动降级）
+ * @param instance - 已建表的数据库连接
+ * @description 写入侧已先查重，但「查重 → 插入」之间存在并发窗口，唯一索引是数据层的最后兜底。
+ *              线上库若已存在重复 code，建唯一索引会失败，此时退化为普通索引
+ *              （至少让查重不再全表扫描）并留下告警，绝不因为建索引失败让服务起不来。
+ */
+function ensureUniqueCodeIndex(instance: Database.Database): void {
+  try {
+    instance.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_builds_code ON builds(code)');
+  } catch (error) {
+    console.warn(
+      '[builds-db] 改枪码唯一索引创建失败（库内可能已有重复 code），已退化为普通索引，请人工清理重复方案',
+      error
+    );
+    try {
+      instance.exec('CREATE INDEX IF NOT EXISTS idx_builds_code ON builds(code)');
+    } catch (fallbackError) {
+      // 索引缺失不影响主流程：写入侧仍有应用层查重，只是退化为全表扫描
+      console.warn('[builds-db] 改枪码普通索引创建失败，查重将走全表扫描', fallbackError);
+    }
+  }
+}
+
+/**
  * 获取可写数据库连接（懒加载单例）
  * @returns better-sqlite3 连接
  * @description 首次调用会自动建目录、建表并播种；WAL 模式让构建进程与运行时进程可并发读
@@ -210,6 +234,8 @@ function db(): Database.Database {
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
   `);
   seedIfNeeded(instance);
+  // 索引放在播种之后：种子若出现重复 code 也不会让服务起不来，而是降级为普通索引并告警
+  ensureUniqueCodeIndex(instance);
 
   _db = instance;
   return _db;
