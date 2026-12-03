@@ -4,7 +4,7 @@
  *              避免两处各写一套中文文案造成筛选值与展示不一致。
  * @author gouxinjie
  * @created 2026-11-27
- * @updated 2026-12-03（合并「火力压制 / 超高射速」，新增「远战适用」）
+ * @updated 2026-12-03（合并「火力压制 / 超高射速」，新增「远战适用」，中近距离改用黄绿）
  */
 
 import type { BuildScenario } from '@/types/build-code';
@@ -74,7 +74,7 @@ export const BUILD_TAG_OPTIONS: readonly BuildTagOption[] = [
   { label: '满改神器', className: 'border-t5/35 bg-t5/12 text-t5' },
   { label: '后坐力稳', className: 'border-t3/35 bg-t3/12 text-t3' },
   { label: '架枪稳定', className: 'border-tone-magenta/35 bg-tone-magenta/12 text-tone-magenta' },
-  { label: '中近距离', className: 'border-t1/35 bg-t1/10 text-t1' },
+  { label: '中近距离', className: 'border-tone-lime/35 bg-tone-lime/12 text-tone-lime' },
   { label: '火力压制', className: 'border-accent/35 bg-accent/12 text-accent' },
 ];
 
