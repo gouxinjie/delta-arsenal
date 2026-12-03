@@ -8,15 +8,20 @@
  *              改枪码不进 delta.db，sync 重建数据库不会覆盖已录入的内容。
  * @author gouxinjie
  * @created 2026-11-27
- * @updated 2026-11-27（数据源由静态 JSON 改为运行时 builds.db）
+ * @updated 2026-12-03（新增搜索索引读取，枪名改用官方写法）
  */
 
 import ALIAS_FILE from '@/constants/weapon-aliases.json';
-import { BUILD_SCENARIOS, normalizeBuildTags } from '@/constants/build-code';
+import { BUILD_SCENARIOS, buildScenarioLabel, normalizeBuildTags } from '@/constants/build-code';
 import { getBuildsUpdatedAt, listBuildRecords } from '@/lib/builds-db';
 import { getAllWeapons } from '@/lib/db';
 import { normalizeWeaponName, shortWeaponName } from '@/lib/weapon-name';
-import type { BuildCodeRecord, BuildCodeView, BuildWeaponOption } from '@/types/build-code';
+import type {
+  BuildCodeRecord,
+  BuildCodeView,
+  BuildSearchItem,
+  BuildWeaponOption,
+} from '@/types/build-code';
 import type { WeaponRow } from '@/types/weapon';
 
 /** 别名 -> 官方枪名（键为归一后的别名，来自 constants/weapon-aliases.json） */
@@ -159,6 +164,39 @@ export function getBuildCodes(): BuildCodeView[] {
   }
 
   return result;
+}
+
+/**
+ * 读取改枪码搜索索引
+ * @description 全局搜索只需要方案名 / 枪名 / 场景 / 价格 / 标签，不需要面板数据；
+ *              枪名统一用 resolveWeapon 解析出的官方写法（如「腾龙突击步枪（QBZ-191）」），
+ *              与卡片、详情页展示一致，录入时写简称也能被官方全名搜到
+ * @returns 供 /api/builds/search-index 下发的索引条目
+ */
+export function getBuildSearchItems(): BuildSearchItem[] {
+  // 武器表只读一次，方案数量增长也不会造成 N+1
+  let weapons: WeaponRow[] = [];
+  try {
+    weapons = getAllWeapons();
+  } catch (error) {
+    // 缺库时退化为记录里的原始枪名：搜索仍可用，只是缺少官方全名与别名命中
+    console.warn('[build-codes] 武器表读取失败，搜索索引改用原始枪名', error);
+  }
+
+  return getBuildCodeRecords().map((record) => ({
+    id: record.id,
+    // 与卡片标题同一套兜底：无标题时用去掉官方型号后缀的武器简称
+    title: record.title?.trim() || shortWeaponName(record.weapon),
+    weaponName: resolveWeapon(record.weapon, weapons)?.name ?? record.weapon,
+    scenario: record.scenario,
+    scenarioLabel: buildScenarioLabel(record.scenario),
+    price:
+      typeof record.price === 'number' && Number.isFinite(record.price) && record.price >= 0
+        ? record.price
+        : null,
+    tags: normalizeBuildTags(record.tags),
+    featured: record.featured === true,
+  }));
 }
 
 /**

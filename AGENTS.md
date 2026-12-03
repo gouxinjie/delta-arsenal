@@ -13,7 +13,8 @@
 - Next.js 15（App Router）+ TypeScript + Tailwind CSS，构建期 SSG 直读 SQLite
 - 数据库：两个独立库——`data/delta.db`（弹药/武器，sync 生成的构建期快照，入库）与 `data/builds.db`（改枪码，运行时人工录入，**不入 git，需备份**）
 - 数据同步：`scripts/sync.mjs`（Node ≥ 22，无框架依赖；better-sqlite3 按 Node 22 ABI 编译）
-- 部署：阿里云 ECS（Nginx 反代 :3000 + PM2），页面以 SSG 为主；`/builds` 为 ISR（60s 兜底 + 写入后 `revalidatePath` 即时失效），因此**必须 `next start`，不能纯静态托管**
+- 部署：阿里云 ECS（Nginx 反代 :3000 + PM2），页面以 SSG 为主；`/builds` 与 `/builds/[id]` 为 ISR（60s 兜底 + 写入后 `revalidatePath` 即时失效），因此**必须 `next start`，不能纯静态托管**
+- 武器详情：**没有独立页面**，统一由 `/weapons` 页的抽屉承载，深链格式 `/weapons#weapon-<objectID>`；拼接与解析只在 `lib/weapon-link.ts`，其它地方不要自行拼 hash（抽屉内容为客户端渲染，不进 sitemap）
 - 写入口令：环境变量 `BUILDS_WRITE_TOKEN`，未配置时 `/api/builds` 一律拒绝写入（fail closed）
 
 ## 常用命令

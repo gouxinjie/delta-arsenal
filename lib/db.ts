@@ -94,15 +94,6 @@ export function getAllWeapons(): WeaponRow[] {
 }
 
 /**
- * 按 id 读取单个武器
- * @param id - 武器 objectID
- * @returns 武器行，不存在返回 null
- */
-export function getWeapon(id: string): WeaponRow | null {
-  return (db().prepare('SELECT * FROM weapons WHERE id = ?').get(id) as WeaponRow | undefined) ?? null;
-}
-
-/**
  * 读取某武器可用的弹药
  * @param weaponId - 武器 objectID
  * @returns 弹药列表（按穿透等级降序）
@@ -138,15 +129,3 @@ export function getAmmoByWeaponMap(): Record<string, AmmoRow[]> {
   return map;
 }
 
-/**
- * 读取同类武器（用于详情页推荐）
- * @param weapon - 当前武器行
- * @param limit - 返回数量，默认 3
- * @returns 同类别武器列表
- */
-export function getRelatedWeapons(weapon: WeaponRow, limit = 3): WeaponRow[] {
-  // 必须带 ORDER BY：无排序时 SQLite 返回顺序不稳定，SSG 每次构建的推荐位会跳动
-  return db()
-    .prepare(`SELECT * FROM weapons WHERE category = ? AND id != ? ORDER BY name LIMIT ?`)
-    .all(weapon.category, weapon.id, limit) as WeaponRow[];
-}

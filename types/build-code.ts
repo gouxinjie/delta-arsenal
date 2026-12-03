@@ -101,6 +101,41 @@ export interface BuildCodeWriteResult {
   data?: { id: string };
 }
 
+/** 改枪码搜索索引条目（运行时接口下发，供全局搜索匹配） */
+export interface BuildSearchItem {
+  /** 唯一标识（详情页路由参数） */
+  id: string;
+  /** 方案名（无标题时已回退为武器简称） */
+  title: string;
+  /** 关联武器展示名（记录里的原始写法或解析后的官方枪名） */
+  weaponName: string;
+  /** 适用场景标识 */
+  scenario: BuildScenario;
+  /** 场景中文名 */
+  scenarioLabel: string;
+  /** 改装总价（哈夫币），null 表示未标注 */
+  price: number | null;
+  /** 归一后的玩法标签 */
+  tags: string[];
+  /** 是否站内推荐 */
+  featured: boolean;
+}
+
+/**
+ * 改枪码搜索索引接口响应
+ * @description 遵循全站统一结构 { success, code, message, data }
+ */
+export interface BuildSearchIndexResult {
+  /** 业务是否成功 */
+  success: boolean;
+  /** 业务码：0 成功，500 读取失败 */
+  code: number;
+  /** 给调用方看的提示文案 */
+  message: string;
+  /** 成功时的索引数据 */
+  data?: { builds: BuildSearchItem[] };
+}
+
 /** 卡片展示模型（武器与图片已在构建期解析补齐） */
 export interface BuildCodeView {
   /** 唯一标识 */

@@ -26,6 +26,18 @@ import type { BuildCodeRecord, BuildCodeWriteResult } from '@/types/build-code';
 const MAX_BODY_BYTES = 8 * 1024;
 
 /**
+ * 失效单个方案详情页缓存
+ * @param id - 方案 id（可能含中文 / 空格）
+ * @description Next 的隐式缓存 tag 取自请求 URL 的 pathname（保留百分号编码），
+ *              而 revalidatePath 只按传入字符串拼 tag、不做编码归一，因此原文与编码两种写法各失效一次，
+ *              保证中文 id 的方案改动后详情页立即刷新（另有 60s ISR 兜底）
+ */
+function revalidateBuildDetail(id: string): void {
+  revalidatePath(`/builds/${id}`);
+  revalidatePath(`/builds/${encodeURIComponent(id)}`);
+}
+
+/**
  * 校验写入口令
  * @param request - 原始请求
  * @returns 口令正确返回 true；未配置口令或口令为空一律 false
@@ -101,8 +113,9 @@ export async function POST(request: Request): Promise<Response> {
     const id = nextAvailableId(record.id);
     insertBuildRecord({ ...record, id });
 
-    // ISR 缓存按需失效：列表页与首页概览立刻重新渲染，不需要重新构建
+    // ISR 缓存按需失效：列表页、详情页与首页概览立刻重新渲染，不需要重新构建
     revalidatePath('/builds');
+    revalidateBuildDetail(id);
     revalidatePath('/');
 
     return json({ success: true, code: 0, message: '已入库', data: { id } }, 200);
@@ -163,6 +176,7 @@ export async function PUT(request: Request): Promise<Response> {
     }
 
     revalidatePath('/builds');
+    revalidateBuildDetail(record.id);
     revalidatePath('/');
 
     return json({ success: true, code: 0, message: '已保存修改', data: { id: record.id } }, 200);

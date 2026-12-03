@@ -3,11 +3,10 @@
  * @description 武器详情抽屉：从右侧滑出，展示可用子弹、枪械属性（带进度条刻度）与可改装槽位，替代原先跳转详情页
  * @author gouxinjie
  * @created 2026-11-25
- * @updated 2026-11-27
+ * @updated 2026-12-03（移除冗余的「查看完整详情页」入口）
  */
 'use client';
 
-import Link from 'next/link';
 import AmmoTile from '@/components/commons/AmmoTile';
 import Drawer from '@/components/commons/Drawer';
 import SectionTitle from '@/components/commons/SectionTitle';
@@ -202,16 +201,6 @@ export default function WeaponDrawer({ weapon, statMax, onClose }: WeaponDrawerP
                 <p className="text-xs text-muted">暂无槽位数据（补充源枪械）</p>
               )}
             </section>
-
-            {/* 卡片点击与键盘激活都打开弹层，详情页成了「只有改地址才能进」；
-                这里给出显式入口，保证详情页有可用路径（弹层内容仅客户端渲染，仅服务键盘/鼠标可达性） */}
-            <Link
-              href={`/weapons/${weapon.id}`}
-              onClick={onClose}
-              className="block rounded border border-edge py-2 text-center text-xs text-muted transition-colors hover:border-accent hover:text-accent"
-            >
-              查看完整详情页 →
-            </Link>
 
             {/* 免责声明：与正文拉开层级，弱化到次要文字色 */}
             <p className="text-[11px] text-muted/80 leading-relaxed border-t border-edge/60 pt-3">

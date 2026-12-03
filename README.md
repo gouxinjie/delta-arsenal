@@ -16,7 +16,7 @@
 
 - Next.js 15（App Router）+ TypeScript + Tailwind CSS
 - SQLite（better-sqlite3）：`data/delta.db` 为构建期只读快照，`data/builds.db` 为改枪码运行时库
-- 部署：阿里云 ECS（Nginx 反代 :3000 + PM2），页面以 SSG 为主，`/builds` 走 ISR，必须 `next start`
+- 部署：阿里云 ECS（Nginx 反代 :3000 + PM2），页面以 SSG 为主，`/builds` 与 `/builds/[id]` 走 ISR，必须 `next start`
 
 ## 快速开始
 

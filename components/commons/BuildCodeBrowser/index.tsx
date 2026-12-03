@@ -8,7 +8,7 @@
  *              每张卡片带「编辑」入口，点击后打开预填的编辑抽屉，保存需入库口令
  * @author gouxinjie
  * @created 2026-11-27
- * @updated 2026-12-02（新增卡片编辑入口，复用录入器编辑态）
+ * @updated 2026-12-03（卡片标题接入方案详情页，武器名改用抽屉深链）
  */
 'use client';
 
@@ -38,6 +38,7 @@ import {
 } from '@/constants/build-code';
 import { copyText } from '@/lib/clipboard';
 import { formatPriceWan } from '@/lib/format';
+import { weaponDrawerHref } from '@/lib/weapon-link';
 import { buildWeaponGroups } from '@/lib/weapon-picker';
 import type {
   BuildCodeRecord,
@@ -95,7 +96,13 @@ function BuildCard({ item, onEdit }: { item: BuildCodeView; onEdit: () => void }
                 ★
               </span>
             )}
-            {item.title}
+            <Link
+              href={`/builds/${encodeURIComponent(item.id)}`}
+              title="查看方案详情"
+              className="rounded transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60"
+            >
+              {item.title}
+            </Link>
           </h3>
           {/* 右侧操作组：编辑入口 + 改装总价。价格用「23万」压缩长度，完整数字放 title，无价格时标注待补充 */}
           <div className="flex shrink-0 items-center gap-1.5">
@@ -128,7 +135,7 @@ function BuildCard({ item, onEdit }: { item: BuildCodeView; onEdit: () => void }
         <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
           {item.weapon ? (
             <Link
-              href={`/weapons/${item.weapon.id}`}
+              href={weaponDrawerHref(item.weapon.id)}
               className="truncate rounded transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60"
             >
               {item.weapon.name}

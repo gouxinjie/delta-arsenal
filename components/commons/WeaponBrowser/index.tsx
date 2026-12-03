@@ -2,14 +2,14 @@
  * @component WeaponBrowser
  * @description 武器图鉴浏览器：按类型 Tab（带图标 + 计数）筛选 + 名称关键词搜索（不区分大小写），卡片网格展示，
  *              强势属性（肉伤 ≥ 35 / 甲伤 ≥ 35 / 射速 ≥ 700，任一项达标只高亮该项数值、标签不变），
- *              点击卡片从右侧弹出详情抽屉（不跳页）
+ *              点击卡片从右侧弹出详情抽屉（不跳页），抽屉状态与 /weapons#weapon-<id> 深链双向同步
  * @author gouxinjie
  * @created 2026-11-23
- * @updated 2026-11-27
+ * @updated 2026-12-03（接管武器详情，抽屉深链）
  */
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   IconGrid,
@@ -35,6 +35,7 @@ import {
   weaponGradeTextClass,
 } from '@/constants/weapon';
 import { computeStatMax, isHighlightedStat, sortByWeaponGrade } from '@/lib/view';
+import { parseWeaponDrawerHash, weaponDrawerHref } from '@/lib/weapon-link';
 import type { WeaponDetail } from '@/types/weapon';
 
 /** 图片偏小的分类：短枪身高宽比接近方形，在宽幅图区里会被撑满高度显得过大，单独缩放 */
@@ -80,7 +81,36 @@ export default function WeaponBrowser({ weapons, hotNote }: WeaponBrowserProps) 
   const [keyword, setKeyword] = useState('');
   /** 当前抽屉中展示的武器，null 表示抽屉关闭 */
   const [selected, setSelected] = useState<WeaponDetail | null>(null);
-  const closeDrawer = useCallback(() => setSelected(null), []);
+  const closeDrawer = useCallback(() => {
+    setSelected(null);
+    // 关闭抽屉时清掉深链 hash，避免刷新 / 分享地址又弹出旧武器
+    if (parseWeaponDrawerHash(window.location.hash)) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    }
+  }, []);
+
+  // 深链打开：/weapons#weapon-<id>（搜索、弹药库、改枪码跳转都走这个格式）
+  useEffect(() => {
+    const syncFromHash = (): void => {
+      const id = parseWeaponDrawerHash(window.location.hash);
+      if (!id) {
+        // hash 被清空（浏览器后退、跳回裸 /weapons）时同步收起抽屉，避免内容与地址不一致
+        setSelected(null);
+        return;
+      }
+      const target = weapons.find((w) => w.id === id);
+      if (target) {
+        setSelected(target);
+        return;
+      }
+      // 深链指向的武器不存在（方案下线 / 手写错 id）：清掉 hash，避免地址栏长期挂着无效锚点
+      setSelected(null);
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    };
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, [weapons]);
 
   /** 归一化后的关键词：小写化实现英文名称不区分大小写 */
   const normalizedKeyword = keyword.trim().toLowerCase();
@@ -110,6 +140,8 @@ export default function WeaponBrowser({ weapons, hotNote }: WeaponBrowserProps) 
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
     setSelected(w);
+    // 地址同步为可分享的抽屉深链；replaceState 不产生新的历史记录
+    window.history.replaceState(null, '', weaponDrawerHref(w.id));
   };
 
   return (
@@ -179,7 +211,7 @@ export default function WeaponBrowser({ weapons, hotNote }: WeaponBrowserProps) 
           return (
             <Link
               key={w.id}
-              href={`/weapons/${w.id}`}
+              href={weaponDrawerHref(w.id)}
               onClick={(e) => openDrawer(e, w)}
               aria-haspopup="dialog"
               aria-label={`查看 ${w.name} 详情`}

@@ -5,7 +5,7 @@
  *              否则会被 Suspense 降级出首屏静态 HTML），定位失败时通过 window 事件请求复位筛选
  * @author gouxinjie
  * @created 2026-11-23
- * @updated 2026-11-30（深链定位拆分到 AmmoDeepLink，恢复整页静态预渲染）
+ * @updated 2026-12-03（适用枪械入口改用 /weapons 抽屉深链）
  */
 'use client';
 
@@ -23,6 +23,7 @@ import {
 } from '@/constants/game';
 import { describeAmmoEffects } from '@/lib/ammo-effects';
 import { formatPercent } from '@/lib/format';
+import { weaponDrawerHref } from '@/lib/weapon-link';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { AmmoEffects, AmmoView } from '@/types/ammo';
 
@@ -551,7 +552,7 @@ export default function AmmoBrowser({ ammo }: { ammo: AmmoView[] }) {
                 {selectedWeapons.map((w) => (
                   <li key={w.id}>
                     <Link
-                      href={`/weapons/${w.id}`}
+                      href={weaponDrawerHref(w.id)}
                       onClick={closeDrawer}
                       className="flex items-center gap-2 rounded border border-edge bg-bg/40 px-2 py-1.5 hover:border-accent hover:text-accent transition-colors"
                       title={w.name}
