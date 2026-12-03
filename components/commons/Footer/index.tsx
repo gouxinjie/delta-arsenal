@@ -1,11 +1,10 @@
 /**
  * @component Footer
- * @description 全站页脚：数据版本与更新时间、收录统计、关于入口、非官方免责声明
+ * @description 全站页脚：数据版本与更新时间、收录统计、非官方免责声明
  * @author gouxinjie
  * @created 2026-11-23
- * @updated 2026-11-26
+ * @updated 2026-12-03（关于页下线，移除页脚入口）
  */
-import Link from 'next/link';
 import { formatCount } from '@/lib/format';
 import type { SiteMeta } from '@/types/site';
 
@@ -27,9 +26,6 @@ export default function Footer({ siteMeta }: FooterProps) {
           <span className="num">
             收录弹药 {formatCount(counts.ammo)} · 武器 {formatCount(counts.weapons)}
           </span>
-          <Link href="/about" className="hover:text-accent">
-            关于与免责声明
-          </Link>
         </div>
         <p>
           本站为玩家自制的非官方粉丝站点，与腾讯 / 琳琅天上无关。游戏图片及名称版权归原权利方所有。

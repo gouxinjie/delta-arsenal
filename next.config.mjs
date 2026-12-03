@@ -38,6 +38,16 @@ const nextConfig = {
   poweredByHeader: false,
 
   /**
+   * 旧路由跳转
+   * @returns {Promise<{ source: string, destination: string, permanent: boolean }[]>} 重定向配置
+   * @description /about 已下线，内容并入首页（数据来源 / 免责声明）与矩阵页图例（穿透口径）；
+   *              保留永久重定向，避免历史外链与收藏夹落到 404
+   */
+  async redirects() {
+    return [{ source: '/about', destination: '/', permanent: true }];
+  },
+
+  /**
    * 安全响应头（需 next start / 反代场景生效；纯静态托管需在 Nginx 侧配置同样的头）
    * dev 环境不注入 CSP：React Refresh 依赖 eval 与 ws 连接，注入会直接打挂热更新
    * @returns {Promise<{ source: string, headers: { key: string, value: string }[] }[]>} 响应头配置

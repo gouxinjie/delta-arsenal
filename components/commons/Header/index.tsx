@@ -3,7 +3,7 @@
  * @description 全站顶部导航栏：三角形 LOGO、主导航（青绿辉光选中态）、移动端二级导航、全局搜索入口
  * @author gouxinjie
  * @created 2026-11-23
- * @updated 2026-11-25
+ * @updated 2026-12-03（移除关于页入口，相关内容已并入首页）
  */
 'use client';
 
@@ -18,7 +18,6 @@ const NAV = [
   { href: '/ammo', label: '弹药库' },
   { href: '/weapons', label: '武器图鉴' },
   { href: '/builds', label: '改枪码' },
-  { href: '/about', label: '关于' },
 ];
 
 export default function Header() {

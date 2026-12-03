@@ -1,7 +1,7 @@
 # AGENTS.md — 三角洲军械库（Delta Arsenal）
 
 > 本文件供 AI Agent（Claude Code / WorkBuddy / Cursor 等）在本仓库工作时阅读。
-> 产品需求详见 `README.md`，穿甲判定口径见 `/about` 页与矩阵页图例，本文件只讲工程事实与约定。
+> 产品需求详见 `README.md`，穿甲判定口径见矩阵页图例，本文件只讲工程事实与约定。
 
 ## 项目是什么
 

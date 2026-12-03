@@ -4,7 +4,7 @@
  *              数据源缺失时降级为静态路由，不阻塞构建
  * @author gouxinjie
  * @created 2026-11-26
- * @updated 2026-12-03（移除武器详情页，收录改枪码详情页）
+ * @updated 2026-12-03（移除武器详情页，收录改枪码详情页；关于页下线）
  */
 
 import type { MetadataRoute } from 'next';
@@ -18,7 +18,6 @@ const STATIC_ROUTES: { path: string; priority: number }[] = [
   { path: '/ammo', priority: 0.8 },
   { path: '/weapons', priority: 0.8 },
   { path: '/builds', priority: 0.8 },
-  { path: '/about', priority: 0.3 },
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {
