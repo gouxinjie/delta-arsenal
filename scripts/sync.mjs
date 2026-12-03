@@ -562,7 +562,7 @@ async function main() {
     console.warn(`  [WARN] 丢弃 ${droppedLinks.length} 条无效弹药关联（弹药源未收录或武器不存在）: ${detail}`);
   }
 
-  // ---- 4. 阈值校验（PRD 9：低于阈值终止不写入）----
+  // ---- 4. 阈值校验（低于阈值终止不写入）----
   const checks = [
     ['ammo', ammoRows.length, 100],
     ['weapons', weapons.length, 45],

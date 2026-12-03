@@ -57,9 +57,10 @@ pnpm run typecheck
 |------|------|------|
 | 弹药全字段 | `AVA-2568/delta-gun-tierlist@main`（jsDelivr） | 含 `penetration_matrix`，矩阵页数据现成 |
 | 枪械面板 + 官方图 | `jiansenc/DeltaForceData@main`（jsDelivr） | `ammo[].objectID` 建立弹药 ↔ 武器关联 |
-| 武器补充 | npm 包 `delta-force-core`（本地） | 按名称补 DFD 缺失枪械 |
+| 武器补充 | npm 包 `delta-force-core`（本地，68 把） | 按名称归一 + 官方 `weapon_id` 去重，补 DFD 缺失枪械（补入 21 把） |
 | 图片 | `playerhub.df.qq.com`（腾讯 CDN） | 构建期下载至 `public/img/weapons`（武器图）与 `public/img/ammo`（口径贴图），禁止热链 |
 
+- 武器合并去重后入库 69 把（DFD 47 + `delta-force-core` 补 21 + tierlist 补 1），补充源与主源同名武器按官方 `weapon_id` 去重，不算缺失。
 - `data/delta.db` 为入库真源，**不要手改**，重建走 `pnpm run sync`。
 - `tmp/*_cache.json` 为拉取失败时的本地回退缓存，sync 失败优先检查缓存新鲜度。
 
@@ -84,7 +85,7 @@ tmp/                  抓取缓存（gitignore）
 - 主题色 token 以 `app/globals.css` 为唯一事实源（暗色主题：底 `#0a0f15` / 面板 `#101922` / 强调青绿 `#2fe3a4`；浅色主题见同文件 `[data-theme="light"]`），组件统一走 CSS 变量，不散落硬编码。
 - 数字、口径一律等宽字体。
 - 页面必须带数据版本标注与「非官方」声明。
-- 穿甲矩阵三色判定以 PRD 4.1 为准，页面标注「仅供参考，以游戏内实测为准」。
+- 穿甲矩阵三色判定以 `lib/penetration.ts` 的 `judge()` 与矩阵页图例（`PEN_RULES`）为准，两处阈值需同步；页面标注「仅供参考，以游戏内实测为准」。
 
 ## 免责声明
 

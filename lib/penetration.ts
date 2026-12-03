@@ -1,11 +1,11 @@
 
 /**
  * 穿甲判定规则（纯函数，构建期与客户端通用）
- * @description 判定口径以 PRD 4.1 为准：绿=全额穿透，黄=可穿但有衰减，红=无肉体伤害。
+ * @description 判定口径以本文件的 judge() 与矩阵页图例（app/ammo/matrix/page.tsx 的 PEN_RULES）为准：绿=全额穿透，黄=可穿但有衰减，红=无肉体伤害。
  *              规则从矩阵页面抽出，便于复用与单测（此前写在页面文件里，无法复用）。
  * @author gouxinjie
  * @created 2026-11-26
- * @updated 2026-11-26
+ * @updated 2026-12-03（口径引用改为页面图例与本文件，不再引用仓库外的 PRD）
  */
 
 import type { MatrixCell, PenetrationMatrix } from '@/types/ammo';

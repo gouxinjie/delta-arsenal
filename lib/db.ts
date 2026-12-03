@@ -7,7 +7,7 @@ import type { WeaponRow } from '@/types/weapon';
 // 行类型集中定义在 types/，此处转出以保持既有 `@/lib/db` 引用可用
 export type { AmmoRow, AmmoWeaponBrief, WeaponRow };
 
-// 构建期/SSG 直读 SQLite（PRD 6：零运行时数据库依赖）
+// 构建期/SSG 直读 SQLite（约束：零运行时数据库依赖）
 const DB_PATH = path.join(process.cwd(), 'data', 'delta.db');
 
 /** 数据库单例（只读） */

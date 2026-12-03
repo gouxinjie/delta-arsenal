@@ -36,11 +36,12 @@ pnpm run lint       # ESLint
 | 数据 | 主源 | 说明 |
 |------|------|------|
 | 弹药全字段（118 条） | `AVA-2568/delta-gun-tierlist@main` 的 `data/game/ammo.json`（经 jsDelivr） | `ammo_item_id` 与枪械表 objectID 直接对应；含 `penetration_matrix`（每级甲穿透判定），矩阵页数据现成 |
-| 枪械面板 + 官方图（47 把） | `jiansenc/DeltaForceData@main` 的 `public/json/gun/gunRifle.json`（经 jsDelivr） | `gunDetail.ammo[].objectID` 用于建立弹药↔武器关联 |
-| 武器补充（68 把） | npm 包 `delta-force-core`（本地，无网络） | 按名称补 DFD 缺失的枪，面板字段略少 |
+| 枪械面板 + 官方图（DFD 源 47 把） | `jiansenc/DeltaForceData@main` 的 `public/json/gun/gunRifle.json`（经 jsDelivr） | `gunDetail.ammo[].objectID` 用于建立弹药↔武器关联 |
+| 武器补充（npm 包 68 把，去重后补入 21 把） | npm 包 `delta-force-core`（本地，无网络） | 按名称归一 + 官方 weapon_id 与 DFD 去重，只补 DFD 缺失的枪；面板字段略少 |
 | 改枪码（人工维护） | 运行时库 `data/builds.db`（`lib/builds-db.ts`） | 本站整理 + 公开攻略转载；`/builds` 录入器带口令即可写入并即时生效。`constants/build-codes.json` 仅作**首次播种的种子**与人工备份，删库后会自动重新播种 |
 | 图片 | `playerhub.df.qq.com`（腾讯 CDN） | **构建期下载到 `/public/img/`，禁止热链** |
 
+- 武器合并入库口径：DFD 47 把 + `delta-force-core` 补 21 把 + tierlist 补 1 把（AN94）= **共 69 把**；dfc 其余 47 把与 DFD 同名，已按官方 `weapon_id` 去重，**不属于数据缺失**
 - `tmp/*_cache.json` 是拉取失败的本地回退缓存；**sync 失败优先检查缓存新鲜度**
 - 弹药↔武器关联 = 官方 `gunDetail.ammo` ∪ 按口径补齐（游戏内弹种由口径决定）；两家源口径写法不同（`.300 Blackout` / `12 Gauge` / `7.62x54`），sync 内置 `CALIBER_CANON` 归一表，**新增口径必须先补表**，否则关联会静默丢失
 - `ammo.objectID` 编码规则：`371XYY000001`，`371X`≈口径组，X 位含品阶/穿透信息
@@ -69,7 +70,7 @@ UI/                   设计稿参考图
 2. 主题色 token 以 `app/globals.css` 为唯一事实源（暗色：底 `#0a0f15` / 面板 `#101922` / 强调青绿 `#2fe3a4`；浅色见 `[data-theme="light"]`），写组件时用 CSS 变量，不要散落硬编码
 3. 数字/口径一律等宽字体
 4. 页面必须带数据版本标注（读 `meta` 表）与「非官方」声明
-5. 穿甲矩阵三色判定规则以 PRD 4.1 为准，页面需标注「仅供参考，以游戏内实测为准」
+5. 穿甲矩阵三色判定规则以 `lib/penetration.ts` 的 `judge()` 与矩阵页图例（`app/ammo/matrix/page.tsx` 的 `PEN_RULES`）为准，两处阈值必须同步；页面需标注「仅供参考，以游戏内实测为准」
 6. 武器 1-4 级是**社区口径**（按基础属性 + 改装上限的实用划分），**不是官方品质系统**，页面文案不得写成官方分级；真源 `constants/weapon-grades.json`，未登记武器 `grade=0`、不展示徽标
 7. 不做：用户系统、评论、交易行实时价格（API 已停运）、地图点位
 8. 提交前清理 console.log 与未使用 import（用户习惯）
